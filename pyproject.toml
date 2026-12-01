@@ -51,6 +51,7 @@ doc = [
     "furo",
     "matplotlib",
     "myst-nb",
+    "pyparsing[diagrams] ~=3.3",
     "sphinx ==8.*",
     "sphinx-copybutton",
     "sphinx-inline-tabs",
