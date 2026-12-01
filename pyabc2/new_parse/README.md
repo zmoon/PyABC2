@@ -1,7 +1,32 @@
 # New parser
 
 PEG parser using [pyparsing](https://pyparsing-docs.readthedocs.io/) [v3.3](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_3.html#new-features),
-producing an abtract syntax tree (AST).
+producing a typed, parser-independent abstract syntax tree (AST).
+
+## Architecture
+
+The package is structured as a layered, two-stage pipeline:
+
+* [`ast.py`](ast.py) — Parser-independent, frozen `@dataclass(slots=True)` AST nodes with source `Span(start, end)` offsets (pure Python stdlib, so downstream passes stay decoupled from `pyparsing` if a faster Rust/Python backend is ever introduced).
+* [`tokens.py`](tokens.py) — Shared public `pyparsing` leaf/compound tokens (`NOTE`, `REST`, `BAR_LINE`, `CHORD`, `GRACE_NOTES`, etc.), `ABCParseError`, and leaf value parsers.
+* [`basic.py`](basic.py) — Pedagogical core PEG parser (~90 lines) composing the basic tokens for notes, rests, bar lines/repeats, variant endings, and beam breaks (`parse_basic_body`).
+* [`parser.py`](parser.py) — Full traditional-music PEG parser composing tokens into headers, bodies, and complete tunes (ties, slurs, tuplets, broken rhythms, decorations, grace notes, chords, chord symbols, inline and body info fields, `w:`/`W:` lyrics, `%`/`%%` comments, `y` spacers, `x`/`Z`/`X` rests, quoted variant endings, line breaks/continuations, tolerant `strict=False` capture, and railroad diagram rendering: `parse_header`, `parse_body`, `parse_tune`, `render_railroad_diagram`).
+
+Visual grammar documentation can be generated directly from the live `pyparsing` definitions via `render_railroad_diagram()` (keeping docs derived from code rather than hand-maintained EBNF).
+
+### PEG disambiguation notes
+
+Because PEG ordered choice (`|`) commits to the first matching branch, the grammar relies on a few key disambiguation rules:
+
+1. **Bracket `[` prefix**: `[|` / `[|:` (bar line) → `[X:...]` (inline info field) → `[1` / `[1,3` / `[1-3` / `["Last time"` (variant ending) → `[CEG]` (chord).
+2. **Short vs. bracketed endings**: `BAR_AND_ENDING` (e.g. `|1`, `:|2`, `||1`) emits `[BarLineNode, VariantEndingNode]`, matching the AST sequence of bracketed forms (`|[1`, `| [1`, `[1`) so every `VariantEndingNode` sits *after* its bar line (at the start of the measure it labels) while preserving `bracketed: bool`.
+3. **Parenthesis `(` prefix**: `(2`–`(9` (with optional `:q:r` tuplet spec) before `(` / `.(` (slur start).
+4. **Dot `.` prefix**: `.|` (dotted bar) and `.(` (dotted slur) before `.` (staccato shorthand decoration).
+5. **Exclamation `!` prefix**: `!deco!` (delimited decoration, no internal whitespace) before standalone `!` followed by whitespace/EOL (deprecated ABC v2.0 line break).
+6. **Line-start `<letter>:`**: body info field lines restrict keys to valid body field letters and guard `:(?![|:])` so a music line starting with `A:|` or `G::` is never misclassified as an info field.
+7. **Comments (`%` / `%%`)**: captured directly inside the line grammar so `"100%"` inside chord symbols and escaped `\%` in field values are not truncated, and source `Span` offsets / `ParseException.explain()` carets stay exact.
+
+Semantic passes (measure grouping, bar-scoped accidentals, broken-rhythm/tuplet timing, repeat/ending/part playback, measure & lyric validation, and formatting/reflowing) are built as separate AST consumers in Stage 2+.
 
 ## Goals
 
@@ -61,15 +86,13 @@ For example, we don't aim to support transforming into MusicXML or MIDI while pr
 
 At this time, not aiming to support:
 
-* multiple voices
-* lyrics
-* dynamics markings
-* tempo markings
+* multiple voices (`V:` lines and `[V:...]` inline fields are parsed as info field AST nodes so they can be detected/flagged, while multi-voice playback/overlay `&` is out of scope)
+* dynamics markings (semantics; `!p!`, `!f!`, etc. are parsed as delimited decorations)
+* tempo markings (`Q:` is parsed as an info field node)
 * microtonal accidentals
-* `%` (line or EOL) comments
-* `%%` pseudo-comments, including stylesheet directives
-* generalized `(p:q:r` tuplets
-* in-body info fields other than `K:` and `M:`
+* `%%` stylesheet directive semantics (captured as `CommentNode(is_pseudo=True)`)
+
+Note: `%` comments, `w:`/`W:` lyrics, and `(p:q:r` tuplets are captured in the AST.
 
 ## misc.
 
