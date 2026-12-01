@@ -1,0 +1,608 @@
+"""
+Measure grouping and musical resolution over the ABC AST.
+
+Converts a :class:`~pyabc2.new_parse.ast.TuneBody` or
+:class:`~pyabc2.new_parse.ast.TuneDocument` into resolved :class:`Measure` objects:
+
+- Active ``K:`` / ``M:`` / ``L:`` / ``P:`` context tracking (line and inline)
+- Bar-scoped accidentals (explicit ``^``, ``_``, ``=`` persist per pitch+octave until the next bar)
+- Broken rhythms (``>``, ``<``, ``>>``, ``<<``, ``>>>``, ``<<<``)
+- General tuplets (``(p``, ``(p:q``, ``(p:q:r`` per ABC v2.1 §4.13)
+- Chords and multi-measure rests (``Z``, ``X``)
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from typing import Literal, TypeAlias
+
+from ..key import Key
+from ..note import _DEFAULT_OCTAVE_BASE, Note, _octave_from_abc_parts
+from ..pitch import ACCIDENTAL_DVALUES, pitch_class_value
+from .ast import (
+    BarLineNode,
+    BrokenRhythmNode,
+    ChordNode,
+    DurationSpec,
+    InfoFieldNode,
+    InlineFieldNode,
+    MusicLine,
+    NoteNode,
+    RestNode,
+    Span,
+    TuneBody,
+    TuneDocument,
+    TupletNode,
+    VariantEndingNode,
+    VoiceOverlayNode,
+)
+
+__all__ = (
+    "Measure",
+    "ResolvedChord",
+    "ResolvedEvent",
+    "ResolvedNote",
+    "ResolvedRest",
+    "default_unit_duration",
+    "extract_measures",
+    "extract_measures_from_tune",
+    "parse_key_field",
+    "parse_meter",
+)
+
+_ABC_ACC_TO_ASCII: dict[str, str] = {
+    "^": "#",
+    "^^": "##",
+    "_": "b",
+    "__": "bb",
+    "=": "=",
+}
+
+_RE_SIMPLE_METER = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
+_RE_COMPOUND_METER = re.compile(r"^\s*\(?\s*(\d+(?:\s*\+\s*\d+)+)\s*\)?\s*/\s*(\d+)\s*$")
+_RE_KEY_HEAD = re.compile(r"^\s*([A-G](?:#|b)?)\s*([A-Za-z]+)?")
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedNote:
+    """A resolved single pitched note with bar-scoped accidentals and rhythm applied."""
+
+    note: Note
+    tied: bool
+    span: Span
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedRest:
+    """A resolved rest (visible ``z``, invisible ``x``, or multi-measure ``Z`` / ``X``)."""
+
+    kind: Literal["z", "x", "Z", "X"]
+    duration: Fraction
+    multi_measure_count: int | None
+    span: Span
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedChord:
+    """A resolved simultaneous chord with its effective rhythmic duration."""
+
+    notes: tuple[Note, ...]
+    duration: Fraction
+    tied: bool
+    span: Span
+
+
+ResolvedEvent: TypeAlias = ResolvedNote | ResolvedRest | ResolvedChord
+
+
+@dataclass(frozen=True, slots=True)
+class Measure:
+    """A single resolved measure in source order (before repeat unfolding)."""
+
+    index: int
+    line_index: int
+    leading_bar: BarLineNode | None
+    trailing_bar: BarLineNode | None
+    endings: tuple[int, ...]
+    ending_label: str | None
+    part: str | None
+    key: Key
+    meter: Fraction | None
+    unit_duration: Fraction
+    events: tuple[ResolvedEvent, ...]
+    span: Span
+
+    @property
+    def duration(self) -> Fraction:
+        """Total rhythmic duration of all events in this measure."""
+        total = Fraction(0)
+        for ev in self.events:
+            if isinstance(ev, ResolvedNote):
+                total += ev.note.duration
+            else:
+                total += ev.duration
+        return total
+
+
+# === Meter, unit-duration, and key field parsers ===
+
+
+def _parse_meter_info(raw: str) -> tuple[Fraction | None, bool]:
+    """Return ``(meter_fraction_or_none, is_compound)`` for an ABC ``M:`` field value."""
+    s = raw.strip()
+    if not s or s.lower() == "none":
+        return None, False
+    if s == "C":
+        return Fraction(4, 4), False
+    if s == "C|":
+        return Fraction(2, 2), False
+
+    m = _RE_SIMPLE_METER.match(s)
+    if m is not None:
+        num, den = int(m.group(1)), int(m.group(2))
+        if den == 0:
+            raise ValueError(f"invalid meter denominator 0 in {raw!r}")
+        is_compound = den == 8 and num in (6, 9, 12)
+        return Fraction(num, den), is_compound
+
+    mc = _RE_COMPOUND_METER.match(s)
+    if mc is not None:
+        num = sum(int(part) for part in mc.group(1).split("+"))
+        den = int(mc.group(2))
+        if den == 0:
+            raise ValueError(f"invalid meter denominator 0 in {raw!r}")
+        return Fraction(num, den), False
+
+    raise ValueError(f"invalid ABC meter specification: {raw!r}")
+
+
+def parse_meter(raw: str) -> Fraction | None:
+    """Parse an ABC ``M:`` value (e.g. ``'6/8'``, ``'C|'``, ``'none'``) to a :class:`Fraction`."""
+    meter, _ = _parse_meter_info(raw)
+    return meter
+
+
+def default_unit_duration(meter: Fraction | None) -> Fraction:
+    """Compute ABC v2.1 §4.3 default ``L:`` unit note length from the active meter."""
+    if meter is not None and meter < Fraction(3, 4):
+        return Fraction(1, 16)
+    return Fraction(1, 8)
+
+
+def _parse_unit_duration(raw: str) -> Fraction:
+    s = raw.strip()
+    m = _RE_SIMPLE_METER.match(s)
+    if m is not None:
+        num, den = int(m.group(1)), int(m.group(2))
+        if num <= 0 or den <= 0:
+            raise ValueError(f"invalid unit note length: {raw!r}")
+        return Fraction(num, den)
+    if s.isdigit() and int(s) > 0:
+        return Fraction(int(s))
+    raise ValueError(f"invalid unit note length: {raw!r}")
+
+
+# Key-spec keywords that follow tonic/mode in ABC v2.1 (clef=..., middle=..., etc.)
+_KEY_MODIFIER_WORDS = frozenset(
+    {
+        "clef",
+        "middle",
+        "m",
+        "transpose",
+        "t",
+        "octave",
+        "stafflines",
+        "exp",
+        "none",
+        "bass",
+        "treble",
+        "alto",
+        "tenor",
+    }
+)
+
+
+def parse_key_field(raw: str) -> Key:
+    """Parse an ABC ``K:`` field value into a :class:`~pyabc2.key.Key`.
+
+    Handles ``K:none``, ``K:HP``/``K:Hp`` (Highland bagpipe, 2 sharps), and strips
+    trailing ABC key modifiers like ``clef=treble`` or ``octave=-1`` before delegating
+    to :class:`pyabc2.key.Key`.
+    """
+    s = raw.strip()
+    if not s or s.lower() == "none":
+        return Key("C")
+    first_tok = s.split()[0]
+    if first_tok in ("HP", "Hp"):
+        # Highland bagpipe signature has F# and C# (same key signature as D major).
+        return Key("D")
+
+    # Strip key=value parameters (e.g. `G clef=treble`) before parsing tonic+mode.
+    parts = [tok for tok in s.split() if "=" not in tok]
+    cleaned = " ".join(parts)
+    m = _RE_KEY_HEAD.match(cleaned)
+    if m is None:
+        raise ValueError(f"invalid ABC key specification: {raw!r}")
+
+    tonic = m.group(1)
+    mode = m.group(2)
+    # Guard against `K:G treble` where a clef keyword has no `=` sign.
+    if mode is not None and mode.lower() in _KEY_MODIFIER_WORDS and mode != "m":
+        mode = None
+    spec = f"{tonic}{mode}" if mode else tonic
+    return Key(spec)
+
+
+# === Pitch & rhythm helpers ===
+
+
+def _resolve_note(
+    node: NoteNode,
+    *,
+    key: Key,
+    bar_accidentals: dict[tuple[str, int], str],
+    octave_base: int,
+    duration: Fraction,
+) -> Note:
+    octave = _octave_from_abc_parts(node.letter, node.octave_marks, base=octave_base)
+    nat = node.letter.upper()
+    pitch_key = (nat, octave)
+
+    if node.accidental is not None:
+        acc_ascii = _ABC_ACC_TO_ASCII[node.accidental]
+        bar_accidentals[pitch_key] = acc_ascii
+        dvalue = acc_ascii.count("#") - acc_ascii.count("b")
+        class_name: str | None = nat + acc_ascii
+    elif pitch_key in bar_accidentals:
+        acc_ascii = bar_accidentals[pitch_key]
+        dvalue = acc_ascii.count("#") - acc_ascii.count("b")
+        class_name = nat + acc_ascii
+    else:
+        key_acc = key.accidentals.get(nat, "")
+        dvalue = ACCIDENTAL_DVALUES[key_acc] if key_acc else 0
+        class_name = (nat + key_acc) if key_acc else None
+
+    value = pitch_class_value(nat) + 12 * octave + dvalue
+    note = Note(value, duration)
+    if class_name is not None:
+        note._class_name = class_name
+    note._octave = octave
+    return note
+
+
+def _duration_multiplier(spec: DurationSpec | None) -> Fraction:
+    return spec.to_fraction() if spec is not None else Fraction(1)
+
+
+def _broken_rhythm_factors(symbol: str) -> tuple[Fraction, Fraction]:
+    """Return ``(left_factor, right_factor)`` for ``>``, ``<``, ``>>``, etc."""
+    n = len(symbol)
+    short_f = Fraction(1, 2**n)
+    long_f = Fraction(2) - short_f
+    if symbol[0] == ">":
+        return long_f, short_f
+    return short_f, long_f
+
+
+def _tuplet_ratio_and_count(node: TupletNode, *, is_compound: bool) -> tuple[Fraction, int]:
+    """Return ``(duration_scale, affected_count)`` per ABC v2.1 §4.13."""
+    p = node.p
+    if node.q is not None:
+        q = node.q
+    elif p in (2, 4, 8):
+        q = 3
+    elif p in (3, 6):
+        q = 2
+    else:
+        # p in (5, 7, 9): 3 in compound time (6/8, 9/8, 12/8), 2 in simple time.
+        q = 3 if is_compound else 2
+    r = node.r if node.r is not None else p
+    return Fraction(q, p), r
+
+
+def _scale_event(ev: ResolvedEvent, factor: Fraction) -> ResolvedEvent:
+    if isinstance(ev, ResolvedNote):
+        scaled = Note(ev.note.value, ev.note.duration * factor)
+        scaled._class_name = ev.note._class_name
+        scaled._octave = ev.note._octave
+        return replace(ev, note=scaled)
+    if isinstance(ev, ResolvedRest):
+        return replace(ev, duration=ev.duration * factor)
+    scaled_notes = []
+    for n in ev.notes:
+        sn = Note(n.value, n.duration * factor)
+        sn._class_name = n._class_name
+        sn._octave = n._octave
+        scaled_notes.append(sn)
+    return replace(ev, notes=tuple(scaled_notes), duration=ev.duration * factor)
+
+
+# === Main measure extraction pass ===
+
+
+def extract_measures(
+    body: TuneBody,
+    *,
+    key: Key | str = "C",
+    meter: Fraction | str | None = None,
+    unit_duration: Fraction | str | None = None,
+    octave_base: int = _DEFAULT_OCTAVE_BASE,
+) -> list[Measure]:
+    """Group a parsed :class:`~pyabc2.new_parse.ast.TuneBody` into resolved :class:`Measure`s."""
+    active_key = key if isinstance(key, Key) else parse_key_field(key)
+
+    if isinstance(meter, str):
+        active_meter, is_compound = _parse_meter_info(meter)
+    else:
+        active_meter = meter
+        is_compound = False
+
+    if unit_duration is None:
+        active_unit = default_unit_duration(active_meter)
+        unit_explicit = False
+    elif isinstance(unit_duration, str):
+        active_unit = _parse_unit_duration(unit_duration)
+        unit_explicit = True
+    else:
+        active_unit = unit_duration
+        unit_explicit = True
+
+    active_part: str | None = None
+    bar_accidentals: dict[tuple[str, int], str] = {}
+
+    measures: list[Measure] = []
+    cur_events: list[ResolvedEvent] = []
+    cur_leading_bar: BarLineNode | None = None
+    cur_endings: tuple[int, ...] = ()
+    cur_ending_label: str | None = None
+    cur_line_idx = 0
+    cur_key = active_key
+    cur_meter = active_meter
+    cur_unit = active_unit
+    cur_part = active_part
+
+    pending_broken: Fraction | None = None
+    tuplet_scale = Fraction(1)
+    tuplet_remaining = 0
+
+    def _begin_measure_if_needed(line_idx: int) -> None:
+        nonlocal cur_line_idx, cur_key, cur_meter, cur_unit, cur_part
+        if not cur_events:
+            cur_line_idx = line_idx
+            cur_key = active_key
+            cur_meter = active_meter
+            cur_unit = active_unit
+            cur_part = active_part
+
+    def _flush(trailing_bar: BarLineNode | None) -> None:
+        nonlocal cur_events, cur_leading_bar, cur_endings, cur_ending_label
+        if not cur_events:
+            return
+        start = (
+            cur_leading_bar.span.start if cur_leading_bar is not None else cur_events[0].span.start
+        )
+        end = trailing_bar.span.end if trailing_bar is not None else cur_events[-1].span.end
+        measures.append(
+            Measure(
+                index=len(measures),
+                line_index=cur_line_idx,
+                leading_bar=cur_leading_bar,
+                trailing_bar=trailing_bar,
+                endings=cur_endings,
+                ending_label=cur_ending_label,
+                part=cur_part,
+                key=cur_key,
+                meter=cur_meter,
+                unit_duration=cur_unit,
+                events=tuple(cur_events),
+                span=Span(start, end),
+            )
+        )
+        cur_events = []
+        cur_leading_bar = None
+        cur_endings = ()
+        cur_ending_label = None
+
+    def _apply_info_field(field_key: str, field_value: str) -> None:
+        nonlocal active_key, active_meter, is_compound, active_unit, unit_explicit, active_part
+        nonlocal pending_broken, tuplet_remaining, tuplet_scale
+        if field_key == "K":
+            try:
+                active_key = parse_key_field(field_value)
+            except ValueError:
+                pass  # shortcut: malformed in-body K: ignored here; validate.py can report it
+        elif field_key == "M":
+            try:
+                active_meter, is_compound = _parse_meter_info(field_value)
+                if not unit_explicit:
+                    active_unit = default_unit_duration(active_meter)
+            except ValueError:
+                pass
+        elif field_key == "L":
+            try:
+                active_unit = _parse_unit_duration(field_value)
+                unit_explicit = True
+            except ValueError:
+                pass
+        elif field_key == "P":
+            if cur_events:
+                _flush(None)
+                bar_accidentals.clear()
+            pending_broken = None
+            tuplet_remaining = 0
+            tuplet_scale = Fraction(1)
+            active_part = field_value
+
+    def _consume_rhythm_factor() -> Fraction:
+        nonlocal pending_broken, tuplet_remaining, tuplet_scale
+        factor = Fraction(1)
+        if pending_broken is not None:
+            factor *= pending_broken
+            pending_broken = None
+        if tuplet_remaining > 0:
+            factor *= tuplet_scale
+            tuplet_remaining -= 1
+            if tuplet_remaining == 0:
+                tuplet_scale = Fraction(1)
+        return factor
+
+    for line_idx, line in enumerate(body.lines):
+        if isinstance(line, InfoFieldNode):
+            _apply_info_field(line.key, line.value)
+            continue
+        if not isinstance(line, MusicLine):
+            continue
+
+        in_overlay = False
+        for item in line.items:
+            if isinstance(item, BarLineNode):
+                in_overlay = False
+                bar_accidentals.clear()
+                pending_broken = None
+                # Note: tuplets may technically span bar lines per ABC v2.1 §4.13, so
+                # `tuplet_remaining` is preserved here (flagging cross-bar tuplets in trad
+                # tunes is left to a future configurable lint/validation check).
+                if cur_events:
+                    _flush(item)
+                else:
+                    cur_leading_bar = item
+
+            elif isinstance(item, VariantEndingNode):
+                in_overlay = False
+                if cur_events:
+                    _flush(None)
+                    bar_accidentals.clear()
+                cur_endings = item.numbers
+                cur_ending_label = item.label
+
+            elif isinstance(item, VoiceOverlayNode):
+                # shortcut: ignore overlay voice events until next bar (single-voice semantics;
+                # validate_ast emits `voice-overlay-unsupported`)
+                in_overlay = True
+                pending_broken = None
+                tuplet_remaining = 0
+                tuplet_scale = Fraction(1)
+
+            elif in_overlay:
+                continue
+
+            elif isinstance(item, InlineFieldNode):
+                _apply_info_field(item.key, item.value)
+
+            elif isinstance(item, TupletNode):
+                tuplet_scale, tuplet_remaining = _tuplet_ratio_and_count(
+                    item, is_compound=is_compound
+                )
+
+            elif isinstance(item, BrokenRhythmNode):
+                if cur_events:
+                    left_f, right_f = _broken_rhythm_factors(item.symbol)
+                    cur_events[-1] = _scale_event(cur_events[-1], left_f)
+                    pending_broken = right_f
+
+            elif isinstance(item, NoteNode):
+                _begin_measure_if_needed(line_idx)
+                dur = active_unit * _duration_multiplier(item.duration) * _consume_rhythm_factor()
+                note = _resolve_note(
+                    item,
+                    key=active_key,
+                    bar_accidentals=bar_accidentals,
+                    octave_base=octave_base,
+                    duration=dur,
+                )
+                cur_events.append(ResolvedNote(note=note, tied=item.tied, span=item.span))
+
+            elif isinstance(item, RestNode):
+                _begin_measure_if_needed(line_idx)
+                if item.kind in ("Z", "X"):
+                    count = (
+                        item.duration.numerator
+                        if item.duration is not None and item.duration.numerator is not None
+                        else 1
+                    )
+                    dur = active_meter * count if active_meter is not None else active_unit * count
+                    cur_events.append(
+                        ResolvedRest(
+                            kind=item.kind,
+                            duration=dur,
+                            multi_measure_count=count,
+                            span=item.span,
+                        )
+                    )
+                else:
+                    dur = (
+                        active_unit * _duration_multiplier(item.duration) * _consume_rhythm_factor()
+                    )
+                    cur_events.append(
+                        ResolvedRest(
+                            kind=item.kind,
+                            duration=dur,
+                            multi_measure_count=None,
+                            span=item.span,
+                        )
+                    )
+
+            elif isinstance(item, ChordNode):
+                _begin_measure_if_needed(line_idx)
+                rhythm_f = _consume_rhythm_factor()
+                chord_suffix_f = _duration_multiplier(item.duration)
+                inner_notes: list[Note] = []
+                for nnode in item.notes:
+                    ndur = (
+                        active_unit
+                        * _duration_multiplier(nnode.duration)
+                        * chord_suffix_f
+                        * rhythm_f
+                    )
+                    inner_notes.append(
+                        _resolve_note(
+                            nnode,
+                            key=active_key,
+                            bar_accidentals=bar_accidentals,
+                            octave_base=octave_base,
+                            duration=ndur,
+                        )
+                    )
+                # ABC v2.1 §4.11: chord rhythmic duration is that of its first note.
+                chord_dur = inner_notes[0].duration
+                chord_tied = item.tied or any(nnode.tied for nnode in item.notes)
+                cur_events.append(
+                    ResolvedChord(
+                        notes=tuple(inner_notes),
+                        duration=chord_dur,
+                        tied=chord_tied,
+                        span=item.span,
+                    )
+                )
+
+    _flush(None)
+    return measures
+
+
+def extract_measures_from_tune(
+    doc: TuneDocument,
+    *,
+    octave_base: int = _DEFAULT_OCTAVE_BASE,
+) -> list[Measure]:
+    """Extract resolved :class:`Measure`s from a full :class:`TuneDocument`, reading header ``K:``/``M:``/``L:``."""
+    key_raw = "C"
+    meter_raw: str | None = None
+    unit_raw: str | None = None
+
+    for field in doc.header.fields:
+        if field.key == "K":
+            key_raw = field.value
+        elif field.key == "M":
+            meter_raw = field.value
+        elif field.key == "L":
+            unit_raw = field.value
+
+    return extract_measures(
+        doc.body,
+        key=key_raw,
+        meter=meter_raw,
+        unit_duration=unit_raw,
+        octave_base=octave_base,
+    )

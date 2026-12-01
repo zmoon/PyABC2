@@ -38,6 +38,7 @@ from pyabc2.new_parse import (
     TuneHeader,
     TupletNode,
     VariantEndingNode,
+    VoiceOverlayNode,
     parse_basic_body,
     parse_body,
     parse_header,
@@ -293,11 +294,12 @@ def test_bracket_disambiguation() -> None:
 
 
 def test_extended_bars_rests_linebreaks_and_backticks() -> None:
-    abc = "G`A x2 Z4 X X4 y y20 :||: A :|: B::| C|:: D ||: E :|| F [|: G :|] ! A $ B |"
+    abc = "G`A x2 Z4 X X4 y y20 & C2 :||: A :|: B::| C|:: D ||: E :|| F [|: G :|] ! A $ B |"
     body = parse_body(abc)
     items = [it for it in body.iter_items() if not isinstance(it, BeamBreakNode)]
 
     assert any(isinstance(it, BacktickNode) for it in items)
+    assert any(isinstance(it, VoiceOverlayNode) for it in items)
     rests = [it for it in items if isinstance(it, RestNode)]
     assert [(r.kind, r.duration.raw if r.duration else None) for r in rests] == [
         ("x", "2"),
@@ -368,12 +370,13 @@ def test_public_tokens_module() -> None:
 
 
 def test_user_defined_decorations() -> None:
-    abc = "Jg2 RE/E/E ~G3 |"
+    abc = "Jg2 RE/E/E Qc2 ~G3 |"
     body = parse_body(abc)
     decos = [it for it in body.iter_items() if isinstance(it, DecorationNode)]
     assert [(d.symbol, d.kind) for d in decos] == [
-        ("J", "user_defined"),
+        ("J", "shorthand"),  # abcjs / Irish-trad slide-up shorthand
         ("R", "user_defined"),
+        ("Q", "user_defined"),
         ("~", "shorthand"),
     ]
 

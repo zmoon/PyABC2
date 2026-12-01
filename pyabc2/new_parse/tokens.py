@@ -43,6 +43,7 @@ from .ast import (
     TupletNode,
     UnparsedNode,
     VariantEndingNode,
+    VoiceOverlayNode,
 )
 
 __all__ = (
@@ -75,6 +76,7 @@ __all__ = (
     "SPACER",
     "TUPLET",
     "VARIANT_ENDING",
+    "VOICE_OVERLAY",
     "parse_duration_spec",
     "parse_ending_numbers",
 )
@@ -178,7 +180,9 @@ _RE_DURATION_PARTS = re.compile(
 )
 _RE_ENDING_SPEC = re.compile(_ENDING_SPEC_PAT)
 _RE_UNESCAPED_PERCENT = re.compile(r"(?<!\\)%")
-_STANDARD_DECO_SHORTHAND = frozenset("~HLMOPSTuv.")
+# Core ABC v2.1 §4.14 shorthand decorations (~HLMOPSTuv.), plus `J` (slide up),
+# an abcjs / Irish-trad shorthand extension not in the core v2.1 table.
+_STANDARD_DECO_SHORTHAND = frozenset("~HJLMOPSTuv.")
 
 
 def parse_duration_spec(raw: str | None) -> DurationSpec | None:
@@ -511,6 +515,7 @@ SPACER = _regex_token(
         int(toks["width"]) if toks.get("width") else None, Span(loc, loc + len(toks[0]))
     ),
 )
+VOICE_OVERLAY = _span_token(r"&", "voice_overlay", lambda _raw, span: VoiceOverlayNode(span))
 _UNPARSED_CHAR = _span_token(r"(?!\\[ \t]*(?:%|\r?\n|\Z))[^ \t\r\n%]", "unparsed", UnparsedNode)
 
 

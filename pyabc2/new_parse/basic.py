@@ -2,6 +2,7 @@
 Basic ABC notation PEG parser using pyparsing (pedagogical core layer).
 
 Supports the core subset of ABC v2.1 needed for many traditional melodies:
+
 - Notes (accidentals, pitch letter, octaves, relative durations)
 - Rests (``z``)
 - Bar lines and repeat signs (``|``, ``||``, ``|]``, ``[|``, ``|:``, ``:|``, ``::``)
