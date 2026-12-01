@@ -21,6 +21,7 @@ from typing import Literal
 from ..key import Key
 from .ast import (
     BarLineNode,
+    BodyLine,
     ChordNode,
     DecorationNode,
     InfoFieldNode,
@@ -248,6 +249,19 @@ def tokenize_lyric_line(text: str) -> list[list[str]]:
         i += 1
     segments.append(text[start:])
     return [_tokenize_lyric_segment(seg) for seg in segments]
+
+
+def _line_has_aligned_lyrics(lines: Sequence[BodyLine], idx: int) -> bool:
+    """Return True if music line at ``idx`` (or its ``\\``-continuation run) is followed by ``w:``."""
+    j = idx
+    while j < len(lines):
+        cur = lines[j]
+        if not isinstance(cur, MusicLine):
+            break
+        j += 1
+        if not cur.continuation:
+            break
+    return j < len(lines) and isinstance(lines[j], LyricLine) and lines[j].kind == "w"  # type: ignore[union-attr]
 
 
 def _music_run_bar_note_counts(lines: Sequence[MusicLine]) -> list[int]:
