@@ -267,6 +267,13 @@ class LineBreakNode:
 
 
 @dataclass(frozen=True, slots=True)
+class VoiceOverlayNode:
+    """An ABC v2.1 §7.4 voice overlay operator ``&`` (resets time to start of current bar)."""
+
+    span: Span
+
+
+@dataclass(frozen=True, slots=True)
 class UnparsedNode:
     """Unrecognized text captured in tolerant (``strict=False``) parsing mode."""
 
@@ -292,6 +299,7 @@ BodyItem: TypeAlias = (
     | BacktickNode
     | SpacerNode
     | LineBreakNode
+    | VoiceOverlayNode
     | UnparsedNode
 )
 

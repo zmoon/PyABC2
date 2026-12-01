@@ -1,0 +1,431 @@
+"""
+Tests for pyabc2.new_parse semantic passes: measures, playback, and validation.
+"""
+
+from fractions import Fraction
+
+import pytest
+
+pytest.importorskip("pyparsing")
+
+from pyabc2 import Key, Tune
+from pyabc2.new_parse import (
+    ResolvedChord,
+    ResolvedNote,
+    ResolvedRest,
+    default_unit_duration,
+    extract_measures,
+    extract_measures_from_tune,
+    iter_notes,
+    parse_body,
+    parse_key_field,
+    parse_meter,
+    parse_part_order,
+    parse_tune,
+    play_measures,
+    play_tune,
+    tokenize_lyric_line,
+    validate_body,
+    validate_lyrics,
+    validate_measures,
+    validate_tune,
+)
+from pyabc2.sources import load_example_abc
+
+# === Meter, default L, and Key parsing ===
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("4/4", Fraction(4, 4)),
+        ("6/8", Fraction(6, 8)),
+        ("9/8", Fraction(9, 8)),
+        ("C", Fraction(4, 4)),
+        ("C|", Fraction(2, 2)),
+        ("(2+3)/8", Fraction(5, 8)),
+        ("2+3/8", Fraction(5, 8)),
+        ("none", None),
+        ("", None),
+    ],
+)
+def test_parse_meter(raw: str, expected: Fraction | None) -> None:
+    assert parse_meter(raw) == expected
+
+
+def test_default_unit_duration() -> None:
+    assert default_unit_duration(Fraction(2, 4)) == Fraction(1, 16)
+    assert default_unit_duration(Fraction(6, 8)) == Fraction(1, 8)
+    assert default_unit_duration(Fraction(4, 4)) == Fraction(1, 8)
+    assert default_unit_duration(None) == Fraction(1, 8)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("G", Key("G")),
+        ("Ador", Key("Ador")),
+        ("G clef=treble", Key("G")),
+        ("Dmaj clef=treble octave=-1", Key("D")),
+        ("G treble", Key("G")),
+        ("HP", Key("D")),
+        ("Hp", Key("D")),
+        ("none", Key("C")),
+        ("", Key("C")),
+    ],
+)
+def test_parse_key_field(raw: str, expected: Key) -> None:
+    assert parse_key_field(raw) == expected
+
+
+# === Measures, bar-scoped accidentals, rhythm resolution ===
+
+
+def test_bar_scoped_accidentals_and_octave_isolation() -> None:
+    # In C major: ^c affects subsequent c in same octave/bar, NOT C (lower octave),
+    # and resets at bar line; explicit =c cancels it within the bar.
+    body = parse_body("^c c C =c c | c ^F F |")
+    measures = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+    assert len(measures) == 2
+
+    m0_notes = [ev.note for ev in measures[0].events if isinstance(ev, ResolvedNote)]
+    assert [n.name for n in m0_notes] == ["C#5", "C#5", "C4", "C=5", "C=5"]
+    assert [n.value for n in m0_notes] == [61, 61, 48, 60, 60]
+
+    m1_notes = [ev.note for ev in measures[1].events if isinstance(ev, ResolvedNote)]
+    assert [n.value for n in m1_notes] == [60, 54, 54]
+
+
+def test_inline_and_line_context_changes() -> None:
+    abc = "F2 G2 |\nK: D\n[M: 3/4] [L: 1/4] F C A |\nP: B\n[K: G] C2 B |\n"
+    body = parse_body(abc)
+    measures = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+    assert len(measures) == 3
+
+    assert measures[0].key == Key("C")
+    assert measures[0].duration == Fraction(4, 8)
+
+    # In D major: F -> F#, C -> C#; L:1/4 so 3 notes = 3/4.
+    assert measures[1].key == Key("D")
+    assert measures[1].meter == Fraction(3, 4)
+    assert measures[1].duration == Fraction(3, 4)
+    m1_notes = [ev.note for ev in measures[1].events if isinstance(ev, ResolvedNote)]
+    assert [n.class_name for n in m1_notes] == ["F#", "C#", "A"]
+
+    assert measures[2].part == "B"
+    assert measures[2].key == Key("G")
+
+
+def test_broken_rhythms_and_tuplets() -> None:
+    # 4/4 with L:1/8: A>B (3/16 + 1/16 = 2/8), C<D (1/16 + 3/16 = 2/8),
+    # (3EFG (3 * 1/12 = 2/8), A>>{g}B (7/32 + 1/32 = 2/8) -> total 8/8 = 1.
+    body = parse_body("A>B C<D (3EFG A>>{g}B |")
+    (m,) = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+    durs = [ev.note.duration for ev in m.events if isinstance(ev, ResolvedNote)]
+    assert durs == [
+        Fraction(3, 16),
+        Fraction(1, 16),
+        Fraction(1, 16),
+        Fraction(3, 16),
+        Fraction(1, 12),
+        Fraction(1, 12),
+        Fraction(1, 12),
+        Fraction(7, 32),
+        Fraction(1, 32),
+    ]
+    assert m.duration == Fraction(1)
+
+
+def test_tuplet_compound_vs_simple_meter_and_explicit_pqr() -> None:
+    # (2AB in 6/8: 2 in the time of 3 -> 3/16 each, total 3/8.
+    (m_68,) = extract_measures(parse_body("(2AB c3 |"), meter="6/8", unit_duration="1/8")
+    assert m_68.duration == Fraction(6, 8)
+
+    # (5ABCDE in 6/8 (compound -> q=3, total 3/8) vs 4/4 (simple -> q=2, total 2/8).
+    (m_comp,) = extract_measures(parse_body("(5ABCDE c3 |"), meter="6/8", unit_duration="1/8")
+    (m_simp,) = extract_measures(parse_body("(5ABCDE c6 |"), meter="4/4", unit_duration="1/8")
+    assert m_comp.duration == Fraction(6, 8)
+    assert m_simp.duration == Fraction(4, 4)
+
+    # Explicit (3:2:2AB affects only 2 notes.
+    (m_exp,) = extract_measures(parse_body("(3:2:2AB C |"), meter="4/4", unit_duration="1/8")
+    durs = [ev.note.duration for ev in m_exp.events if isinstance(ev, ResolvedNote)]
+    assert durs == [Fraction(1, 12), Fraction(1, 12), Fraction(1, 8)]
+
+    # Tuplet resets across P: part boundary (cannot span parts).
+    m_parts = extract_measures(
+        parse_body("P:A\n(3AB |\nP:B\nC D |\n"), meter="4/4", unit_duration="1/8"
+    )
+    b_durs = [ev.note.duration for ev in m_parts[1].events if isinstance(ev, ResolvedNote)]
+    assert b_durs == [Fraction(1, 8), Fraction(1, 8)]
+
+
+def test_chords_and_multi_measure_rests() -> None:
+    body = parse_body("[Dd] [CEG]2 z2 | Z4 | X2 |")
+    measures = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+    assert len(measures) == 3
+
+    ev0 = measures[0].events
+    assert isinstance(ev0[0], ResolvedChord) and ev0[0].duration == Fraction(1, 8)
+    assert isinstance(ev0[1], ResolvedChord) and ev0[1].duration == Fraction(2, 8)
+    assert isinstance(ev0[2], ResolvedRest) and ev0[2].duration == Fraction(2, 8)
+
+    z4 = measures[1].events[0]
+    assert (
+        isinstance(z4, ResolvedRest) and z4.multi_measure_count == 4 and z4.duration == Fraction(4)
+    )
+    x2 = measures[2].events[0]
+    assert (
+        isinstance(x2, ResolvedRest) and x2.multi_measure_count == 2 and x2.duration == Fraction(2)
+    )
+
+
+# === Playback: repeats, endings, part order, iter_notes ===
+
+
+def test_playback_repeats_no_endings() -> None:
+    abc = "T:?\nL:1\nM:4/4\nK:G\nG | A :|\n|: B | C :|\n"
+    doc = parse_tune(abc)
+    played = play_tune(doc)
+    assert " ".join(n.class_name for n in iter_notes(played)) == "G A G A B C B C"
+
+
+def test_playback_two_endings_matches_existing_tune() -> None:
+    abc = "T:?\nL:1\nM:4/4\nK:G\nG |1 A | A :|2 a | a ||\n|: B |1 C :|2 c ||\n"
+    doc = parse_tune(abc)
+    played = play_tune(doc)
+    # Note: our new parser honors `L:1`, so pass unit_duration=Fraction(1) to `to_abc()`.
+    assert (
+        " ".join(n.to_abc(unit_duration=Fraction(1)) for n in iter_notes(played))
+        == "G A A G a a B C B c"
+    )
+
+
+def test_playback_three_endings_lists_double_repeats_and_quoted() -> None:
+    # 3 endings
+    m3 = extract_measures(parse_body("|: G |1 A :|2 B :|3 C ||"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(m3))] == ["G", "A", "G", "B", "G", "C"]
+
+    # Ending list [1,3 and [2 and [4
+    mlist = extract_measures(parse_body("|: G |1,3 A :|2 B :|4 C ||"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(mlist))] == [
+        "G",
+        "A",
+        "G",
+        "B",
+        "G",
+        "A",
+        "G",
+        "C",
+    ]
+
+    # Double repeat ::
+    mdbl = extract_measures(parse_body("|: G :: A :|"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(mdbl))] == ["G", "G", "A", "A"]
+
+    # Triple repeat ::|
+    mtri = extract_measures(parse_body("|: G ::|"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(mtri))] == ["G", "G", "G"]
+
+    # Quoted "Last time" ending
+    mq = extract_measures(parse_body('|: G |1 A :|["Last time" B ||'), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(mq))] == ["G", "A", "G", "B"]
+
+    # Regression (Norbeck `hnbarn0.abc` / `hnj5.abc`): ending 2 closes with single `|` before `|:`
+    msingle = extract_measures(parse_body("G |1 A :|2 B |\n|: C |1 D :|2 E ||"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(msingle))] == [
+        "G",
+        "A",
+        "G",
+        "B",
+        "C",
+        "D",
+        "C",
+        "E",
+    ]
+
+    # Section boundary isolation across `::` and `||` when B-part has more endings than A-part
+    m_dbl_end = extract_measures(
+        parse_body("G |1 A :|2 B :: C |1 D :|2 E :|3 F ||"), unit_duration="1"
+    )
+    assert [n.class_name for n in iter_notes(play_measures(m_dbl_end))] == list("GAGBCDCECF")
+
+    m_q_end = extract_measures(
+        parse_body('G |1 A :|["Last" B || C |1 D :|2 E :|3 F ||'), unit_duration="1"
+    )
+    assert [n.class_name for n in iter_notes(play_measures(m_q_end))] == list("GAGBCDCECF")
+
+    # Triple repeat `|::` attached to preceding pickup's trailing bar plays 3 passes
+    m_pickup_tri = extract_measures(parse_body("d |:: G | A :|"), unit_duration="1")
+    assert [n.class_name for n in iter_notes(play_measures(m_pickup_tri))] == list("DGAGAGA")
+
+
+def test_playback_part_order() -> None:
+    assert parse_part_order("ABABCDCD") == list("ABABCDCD")
+    assert parse_part_order("(AB)2C") == list("ABABC")
+    assert parse_part_order("A2.B2") == list("AABB")
+
+    abc = "T:Parted\nP:(AB)2\nL:1\nK:C\nP:A\nC | D |\nP:B\nE | F |\n"
+    played = play_tune(parse_tune(abc))
+    assert [n.class_name for n in iter_notes(played)] == list("CDEFCD" + "EF")
+
+    # Annotated body `P:` labels (e.g. `P:A (verse)`) still resolve under single-letter header `P:AB`.
+    abc_ann = "T:Annotated\nP:AB\nL:1\nK:C\nP:A (verse)\nC |\nP:B\nD |\n"
+    assert [n.class_name for n in iter_notes(play_tune(parse_tune(abc_ann)))] == ["C", "D"]
+
+
+def test_playback_builtin_real_tunes() -> None:
+    # "Tell Her I Am" has pickup `d|` + complementary `AGF G2:|` and B-part `|:c|...|1 ... :|2 ...||`
+    abc = load_example_abc("tell her i am")
+    doc = parse_tune(abc)
+    played = play_tune(doc)
+    # A-part: 9 bars (pickup + 8) * 2 = 18; B-part: (pickup + 4 shared + 4 ending1) + (pickup + 4 shared + 4 ending2) = 18
+    assert len(played) == 36
+    assert validate_tune(doc) == []
+
+    # Compare "For The Love Of Music" note count with legacy Tune
+    abc_flm = load_example_abc("for the love of music")
+    doc_flm = parse_tune(abc_flm)
+    legacy = Tune(abc_flm)
+    assert len(list(iter_notes(play_tune(doc_flm)))) == len(list(legacy.iter_notes()))
+    assert validate_tune(doc_flm) == []
+
+
+def test_iter_notes_merge_ties_and_chord_strategies() -> None:
+    body = parse_body("G2- | G2- G [CEg]2 |")
+    measures = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+
+    unmerged = list(iter_notes(measures, merge_ties=False))
+    assert [n.duration for n in unmerged] == [
+        Fraction(2, 8),
+        Fraction(2, 8),
+        Fraction(1, 8),
+        Fraction(2, 8),
+    ]
+
+    merged = list(iter_notes(measures, merge_ties=True))
+    assert len(merged) == 2
+    assert merged[0].class_name == "G" and merged[0].duration == Fraction(5, 8)
+    assert merged[1].name == "G5"  # chord_strategy="top" default
+
+    first_notes = list(iter_notes(measures, merge_ties=True, chord_strategy="first"))
+    assert first_notes[1].name == "C4"
+
+    bot_notes = list(iter_notes(measures, merge_ties=True, chord_strategy="bottom"))
+    assert bot_notes[1].name == "C4"
+
+    with pytest.raises(ValueError, match="chords are not allowed"):
+        list(iter_notes(measures, chord_strategy="error"))
+
+
+# === Validation: measures, w: lyrics, AST ===
+
+
+def test_validate_measures_detects_short_and_long() -> None:
+    body = parse_body("G2BG DGBG | A2cA | G2BG DGBG G2 |")
+    measures = extract_measures(body, key="G", meter="4/4", unit_duration="1/8")
+    diags = validate_measures(measures)
+    assert [(d.code, d.severity) for d in diags] == [
+        ("measure-short", "warning"),
+        ("measure-long", "warning"),
+    ]
+
+
+def test_validate_measures_cross_section_and_tune_loop_pickups() -> None:
+    # 1. Cross-section pickup: A-part closing bar complements B-part pickup (`||` and `|:`)
+    clean_cross = parse_body("G2BG DGBG |1 A2cA BGFE :|2 A2cA G2 || (3ABc | d2ef g2fe | d2ef g2 :|")
+    assert (
+        validate_measures(extract_measures(clean_cross, key="G", meter="4/4", unit_duration="1/8"))
+        == []
+    )
+    # Left-repeat `|:` closing bar complementing next pickup (e.g. Norbeck waltz `d4|:FA|`)
+    waltz_cross = parse_body("de | f2 fe dc | d4 |: FA | d4 ed | D4 :|")
+    assert (
+        validate_measures(extract_measures(waltz_cross, key="D", meter="3/4", unit_duration="1/8"))
+        == []
+    )
+
+    # 2. Tune-loop pickup: opening pickup `D2 |` complemented by final bar `G4 ||` of beat-aligned B-part
+    tune_loop = parse_body("D2 | G4 A2 | B4 :| c2 B2 A2 | G4 ||")
+    assert (
+        validate_measures(extract_measures(tune_loop, key="G", meter="3/4", unit_duration="1/8"))
+        == []
+    )
+
+    # 3. Short final bar with NO matching pickup still warns
+    no_pickup = parse_body("G2BG DGBG | A2cA G2 ||")
+    diags = validate_measures(
+        extract_measures(no_pickup, key="G", meter="4/4", unit_duration="1/8")
+    )
+    assert [d.code for d in diags] == ["measure-short"]
+
+
+def test_tokenize_lyric_line_and_validate_lyrics() -> None:
+    assert tokenize_lyric_line("1.~O_ Ais-ling Gheal_ do néal__") == [
+        ["1.~O", "_", "Ais", "ling", "Gheal", "_", "do", "néal", "_", "_"]
+    ]
+    assert tokenize_lyric_line("well\\-known * a--b | do re") == [
+        ["well\\-known", "*", "a", "-", "b"],
+        ["do", "re"],
+    ]
+    # Leading hyphen attached to a syllable (line-wrap continuation) does not add an extra slot;
+    # standalone `-` surrounded by whitespace still adds a slot.
+    assert tokenize_lyric_line("-mor a- - b") == [["mor", "a", "-", "b"]]
+
+    # Exact match (grace notes & rests excluded from lyric count; chords count as 1)
+    good = parse_body("{g}G A z [CEG] B |\nw: one two three four\n")
+    assert validate_lyrics(good) == []
+
+    # Line-ending `|` with no internal `|` stays whole-line (not misclassified as bar 1 overflow)
+    trailing_bar = parse_body("G A | B c |\nw: one two three four|\n")
+    assert validate_lyrics(trailing_bar) == []
+
+    # Mismatch without `|`
+    bad_line = parse_body("G A B c |\nw: one two three\n")
+    assert [d.code for d in validate_lyrics(bad_line)] == ["lyric-count-mismatch"]
+
+    # Bar-aligned `w:` using `|` (fewer slots in bar 1 is valid per ABC v2.1 §5; overflow fails)
+    good_bars = parse_body("G A B c | d e f g |\nw: one two | three four five six |\n")
+    assert validate_lyrics(good_bars) == []
+
+    overflow_bars = parse_body("G A | B c |\nw: one two three | four |\n")
+    assert [d.code for d in validate_lyrics(overflow_bars)] == ["lyric-bar-overflow"]
+
+    # `+:` continuation line joins onto the preceding `w:` line
+    cont_lyrics = parse_body("G A B c |\nw: one two\n+: three four\n")
+    assert validate_lyrics(cont_lyrics) == []
+
+    # Orphan `w:` before any music line
+    orphan = parse_body("w: lone lyric\nG A |\n")
+    assert [d.code for d in validate_lyrics(orphan)] == ["orphan-lyric"]
+
+    # Too many `|` bar segments in `w:`
+    extra_bars = parse_body("G A | B c |\nw: one | two | three |\n")
+    assert [d.code for d in validate_lyrics(extra_bars)] == ["lyric-bar-mismatch"]
+
+
+def test_voice_overlay_ignored_with_info_diagnostic() -> None:
+    abc = "T:Overlay\nM:3/4\nL:1/8\nK:G\nG4 B2 & [D6 G,6] | A4 G2 & [A,6 D6] |\nw: one two three four\n"
+    doc = parse_tune(abc)
+    measures = extract_measures_from_tune(doc)
+    assert [m.duration for m in measures] == [Fraction(3, 4), Fraction(3, 4)]
+    assert [n.class_name for n in iter_notes(measures)] == ["G", "B", "A", "G"]
+    diags = validate_tune(doc)
+    assert [(d.code, d.severity) for d in diags] == [("voice-overlay-unsupported", "info")]
+
+
+def test_validate_ast_slurs_decorations_multivoice_and_unparsed() -> None:
+    abc = "T:Diag Test\nU:K=!accent!\nK:G\nV:1\n(G2 Jc2 Kd2 Ra2 |\n"
+    doc = parse_tune(abc)
+    diags = validate_tune(doc)
+    codes = [d.code for d in diags]
+    assert "multivoice-unsupported" in codes
+    assert "unclosed-slur" in codes
+    # `J` is built-in slide-up shorthand and `K` is declared via `U:`, so only `R` warns.
+    undec = [d for d in diags if d.code == "undeclared-decoration"]
+    assert len(undec) == 1 and "'R'" in undec[0].message
+
+    # Tolerant mode unparsed syntax surfaces in validate_body
+    tol_body = parse_body("G2BG @@@ A2cA |", strict=False)
+    diags_tol = validate_body(tol_body, key="G", meter="4/4", unit_duration="1/8")
+    assert any(d.code == "unparsed-syntax" for d in diags_tol)

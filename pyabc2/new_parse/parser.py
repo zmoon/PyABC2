@@ -55,6 +55,7 @@ from .tokens import (
     SPACER,
     TUPLET,
     VARIANT_ENDING,
+    VOICE_OVERLAY,
     _make_bar_and_ending,
     _make_info_field_action,
     _make_numeric_ending,
@@ -125,6 +126,7 @@ def _build_body_item(*, allow_reversed: bool, tolerant: bool) -> pp.ParserElemen
         | LINE_BREAK
         | SPACER
         | BACKTICK
+        | VOICE_OVERLAY
     ).leave_whitespace()
 
     if tolerant:
