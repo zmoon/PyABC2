@@ -38,6 +38,8 @@ from .ast import (
     VoiceOverlayNode,
 )
 from .basic import parse_basic_body
+from .format import FormatConfig, format_body, format_header, format_tune
+from .lint import LintFinding, TextEdit, apply_fixes, fix_abc, lint_body, lint_tune
 from .measures import (
     Measure,
     ResolvedChord,
@@ -79,11 +81,13 @@ __all__ = (
     "DecorationNode",
     "Diagnostic",
     "DurationSpec",
+    "FormatConfig",
     "GraceNotesNode",
     "HeaderLine",
     "InfoFieldNode",
     "InlineFieldNode",
     "LineBreakNode",
+    "LintFinding",
     "LyricLine",
     "Measure",
     "MusicLine",
@@ -97,6 +101,7 @@ __all__ = (
     "SlurStartNode",
     "SpacerNode",
     "Span",
+    "TextEdit",
     "TuneBody",
     "TuneDocument",
     "TuneHeader",
@@ -104,10 +109,17 @@ __all__ = (
     "UnparsedNode",
     "VariantEndingNode",
     "VoiceOverlayNode",
+    "apply_fixes",
     "default_unit_duration",
     "extract_measures",
     "extract_measures_from_tune",
+    "fix_abc",
+    "format_body",
+    "format_header",
+    "format_tune",
     "iter_notes",
+    "lint_body",
+    "lint_tune",
     "parse_basic_body",
     "parse_body",
     "parse_header",

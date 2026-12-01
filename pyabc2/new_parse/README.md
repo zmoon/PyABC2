@@ -14,6 +14,8 @@ The package is structured as a layered, two-stage pipeline:
 * [`measures.py`](measures.py) — Measure grouping and musical resolution (`extract_measures`, `extract_measures_from_tune`, `parse_meter`, `parse_key_field`, `default_unit_duration`): active `K:`/`M:`/`L:`/`P:` context, bar-scoped accidentals, broken rhythms, general `(p:q:r` tuplets, chords, and multi-measure rests.
 * [`playback.py`](playback.py) — Repeat, variant-ending, and `P:` part-order unfolding plus monophonic melody extraction (`play_measures`, `play_tune`, `parse_part_order`, `iter_notes` with tie merging and chord selection strategies).
 * [`validate.py`](validate.py) — Diagnostics over AST and resolved measures (`validate_measures`, `validate_lyrics`, `validate_ast`, `validate_body`, `validate_tune`): measure durations with pickup/complementary-bar rules, `w:` syllable/bar alignment, unclosed slurs, undeclared `U:` decorations, multi-voice/overlay notices, and `strict=False` unparsed tokens.
+* [`format.py`](format.py) — AST-to-ABC formatter and reflow pass (`format_header`, `format_body`, `format_tune`, `FormatConfig` with opinionated defaults and `FormatConfig.preserve()` for lossless round-tripping): header/bar spacing, bars-per-line reflow (lyric-safe), continuation joining, line-break modernization, ornament/chord simplification, and `P:` part filtering.
+* [`lint.py`](lint.py) — Data-driven ABC linter and Ruff-like surgical span-based autofixer (`lint_body`, `lint_tune`, `apply_fixes`, `fix_abc`, `LintFinding`, `TextEdit`) targeting real-world mistakes (`space-before-tie`, `space-in-ending-list`, `non-ascii-whitespace`, `fullwidth-tilde`, `triplet-syntax`, `midline-unbracketed-field`, `incomplete-decoration`, `informal-decoration`, `stray-prose`, `cross-bar-tuplet`, and header checks).
 
 Visual grammar documentation can be generated directly from the live `pyparsing` definitions via `render_railroad_diagram()` (keeping docs derived from code rather than hand-maintained EBNF).
 
@@ -29,7 +31,7 @@ Because PEG ordered choice (`|`) commits to the first matching branch, the gramm
 6. **Line-start `<letter>:`**: body info field lines restrict keys to valid body field letters and guard `:(?![|:])` so a music line starting with `A:|` or `G::` is never misclassified as an info field.
 7. **Comments (`%` / `%%`)**: captured directly inside the line grammar so `"100%"` inside chord symbols and escaped `\%` in field values are not truncated, and source `Span` offsets / `ParseException.explain()` carets stay exact.
 
-Formatting, reflowing, and lint/autofix passes are planned as separate AST consumers.
+Integration with the top-level `pyabc2.Tune` API is planned as a separate follow-up step.
 
 ## Goals
 
