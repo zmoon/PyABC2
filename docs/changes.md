@@ -1,5 +1,35 @@
 # Release notes
 
+## v0.1.5 (2026-11-03)
+
+* Update Bill Black ({pull}`117`)
+
+## v0.1.4 (2026-10-06)
+
+* Updates for Eskin and Bill Black ({pull}`112`)
+
+## v0.1.3 (2026-04-17)
+
+* Improve styling of abcjs containers, pandas dataframes, and ipywidgets
+  in the docs ({pull}`103`).
+  You can now activate abcjs responsive mode in
+  {class}`~pyabc2.abcjs.widget.ABCJSWidget`,
+  but non-responsive is still the default.
+* Update for changes in <https://www.capeirish.com/ittl/tunefolders/> ({pull}`104`).
+* Add Paul Hardy to sources ({mod}`pyabc2.sources.hardy`; {pull}`105`).
+* Update abcjs version from 6.4.4 to 6.6.2 (late Feb 2026; {pull}`106`).
+  Integrate the new chord grid option into the widget.
+
+## v0.1.2 (2026-02-03)
+
+* Update Norbeck to the current 2026-01 version ({pull}`96`)
+* Various Bill Black fixes ({pull}`96`)
+* Add zlib-based compression support
+  for Eskin ABC Transcription Tools URL decoding and URL creation ({pull}`95`).
+  It is the default in the Eskin tools as of 2026-02-02,
+  but for now, in {func}`~pyabc2.sources.eskin.abc_to_abctools_url`
+  you have to opt in using `lzw=False`.
+
 ## v0.1.1 (2026-01-20)
 
 * Fix loading The Session sets data ({pull}`77`)

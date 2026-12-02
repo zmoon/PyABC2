@@ -22,6 +22,7 @@ sources = [
     "numpy ==2.*",
     "pandas ==2.*",
     "requests ==2.*",
+    "urllib3 ==2.*",
 ]
 abcjs-widget = [
     "anywidget",
@@ -57,6 +58,14 @@ doc = [
     "sphinx-inline-tabs",
 ]
 
+[tool.flit.sdist]
+exclude = [
+    ".flake8",
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    ".readthedocs.yaml",
+    ".github/",
+]
 
 [tool.black]
 line-length = 100
@@ -66,12 +75,19 @@ profile = "black"
 line_length = 100
 
 [tool.pytest.ini_options]
-markers = ["slow"]
+markers = [
+    "slow",
+    "web: tests that hit external websites",
+]
 
 [tool.mypy]
 exclude = ["^venv"]
 install_types = true
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "pyabc2.sources._lzstring"
+ignore_errors = true
 
 [tool.pyright]
 ignore = ["pyabc2/sources/_lzstring.py"]
