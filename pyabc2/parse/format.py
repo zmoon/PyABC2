@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from fractions import Fraction
 from typing import Literal
 
 from ..note import _octave_from_abc_parts
@@ -48,6 +47,7 @@ from .ast import (
     VariantEndingNode,
     VoiceOverlayNode,
 )
+from .measures import _format_duration_fraction
 from .validate import _line_has_aligned_lyrics
 
 __all__ = (
@@ -98,19 +98,6 @@ class FormatConfig:
 def _format_comment(comment: CommentNode) -> str:
     prefix = "%%" if comment.is_pseudo else "%"
     return f"{prefix}{comment.text}"
-
-
-def _format_duration_fraction(frac: Fraction) -> str:
-    if frac == 1:
-        return ""
-    num, den = frac.numerator, frac.denominator
-    if den == 1:
-        return str(num)
-    if num == 1 and den == 2:
-        return "/"
-    if num == 1:
-        return f"/{den}"
-    return f"{num}/{den}"
 
 
 def _format_duration(spec: DurationSpec | None) -> str:

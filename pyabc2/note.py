@@ -2,22 +2,10 @@
 Note class (pitch + duration)
 """
 
-import re
 from fractions import Fraction
 
 from .key import Key
-from .pitch import ACCIDENTAL_DVALUES, Pitch, pitch_class_value
-
-_S_RE_NOTE = (
-    r"(?P<acc>\^|\^\^|=|_|__)?"
-    r"(?P<note>[a-gA-G])"
-    r"(?P<oct>[,']*)"
-    r"(?P<num>[0-9]+)?"
-    r"(?P<slash>/+)?"
-    r"(?P<den>[0-9]+)?"
-)
-RE_NOTE = re.compile(_S_RE_NOTE)
-
+from .pitch import Pitch
 
 _ACCIDENTAL_ASCII_TO_ABC = {"#": "^", "b": "_", "=": "="}
 _ACCIDENTAL_ABC_TO_ASCII = {v: k for k, v in _ACCIDENTAL_ASCII_TO_ABC.items()}
@@ -158,89 +146,9 @@ class Note(Pitch):
 
         but this can be adjusted using the keyword arguments.
         """
-        m = RE_NOTE.match(abc)
-        return cls._from_abc_match(m, key=key, octave_base=octave_base, unit_duration=unit_duration)
+        from .parse import parse_note
 
-    @classmethod
-    def _from_abc_match(
-        cls,
-        m: re.Match | None,
-        *,
-        key: Key = _DEFAULT_KEY,
-        octave_base: int = _DEFAULT_OCTAVE_BASE,
-        unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
-    ) -> "Note":
-        # `re.Match[str]` seems to work only in 3.9+ ?
-        # TODO: key could be a string or Key instance to make it simpler?
-        if m is None:
-            raise ValueError("invalid ABC note specification")
-            # TODO: would be nice to have the input string in this error message
-
-        g = m.groupdict()
-
-        note = g["note"]
-        octave_marks = g["oct"]
-        acc_marks = g["acc"]
-
-        octave = _octave_from_abc_parts(note, octave_marks, base=octave_base)
-        nat_class_name = note.upper()
-
-        if acc_marks is not None:
-            acc_ascii = acc_marks
-            for a, b in _ACCIDENTAL_ABC_TO_ASCII.items():
-                acc_ascii = acc_ascii.replace(a, b)
-        else:
-            acc_ascii = ""
-
-        # Compute value
-        dvalue_acc = 0 if acc_marks is None else acc_marks.count("^") - acc_marks.count("_")
-        if acc_marks is None:
-            # Only bring in key signature if no accidental marks
-            dvalue_key = (
-                0
-                if nat_class_name not in key.accidentals
-                else ACCIDENTAL_DVALUES[key.accidentals[nat_class_name]]
-            )
-        else:
-            dvalue_key = 0
-        value = pitch_class_value(nat_class_name) + 12 * octave + dvalue_acc + dvalue_key
-
-        # Determine duration
-        sla = g["slash"]
-        num = g["num"]
-        den = g["den"]
-        if sla is not None:
-            # raise ValueError("only whole multiples of L supported at this time")
-            if num is None and den is None:
-                # Special case: `/` as shorthand for 1/2 and can be multiple
-                relative_duration = Fraction("1/2") ** sla.count("/")
-            elif num is not None and den is not None:
-                # We have both numerator and denominator
-                assert (
-                    sla == "/"
-                ), "there should only be one `/` when using both numerator and denominator"
-                relative_duration = Fraction(f"{num}/{den}")
-            elif den is not None:
-                # When only denominator, numerator 1 is assumed
-                assert sla == "/", "there should only be one `/` when only denominator is used"
-                relative_duration = Fraction(f"1/{den}")
-            elif num is not None:
-                # When only numerator, denominator 2 is assumed
-                assert sla == "/", "there should be only one `/` when only numerator is used"
-                # ^ Not 100% sure about this though
-                relative_duration = Fraction(f"{num}/2")
-            else:
-                raise ValueError(f"invalid relative duration spec. in {m.group(0)!r}")
-                # (Shouldn't ever get here.)
-        else:
-            relative_duration = Fraction(num) if num is not None else Fraction(1)
-
-        note = cls(value, relative_duration * unit_duration)
-        if acc_marks is not None:
-            note._class_name = nat_class_name + acc_ascii
-        note._octave = octave
-
-        return note
+        return parse_note(abc, key=key, octave_base=octave_base, unit_duration=unit_duration)
 
     def to_abc(
         self,

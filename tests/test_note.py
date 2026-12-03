@@ -255,7 +255,7 @@ def test_pitch_unicode(s, expected):
         ("C,,'", "C3_1/8"),
         #
         # Accidentals
-        ("_B,2,", "Bb3_1/4"),
+        ("_B,2", "Bb3_1/4"),
         ("^f", "F#5_1/8"),
         ("^^f',,3", "F##4_3/8"),
         #
@@ -269,6 +269,12 @@ def test_pitch_unicode(s, expected):
 )
 def test_note_from_abc(abc, expected_str_rep):
     assert str(Note.from_abc(abc)) == expected_str_rep
+
+
+@pytest.mark.parametrize("bad_abc", ["", "H", "_B,2,", "C0", "C 2", "C1//2"])
+def test_note_from_abc_invalid(bad_abc):
+    with pytest.raises(ValueError, match="invalid ABC note specification"):
+        Note.from_abc(bad_abc)
 
 
 def test_note_from_abc_key():

@@ -43,7 +43,7 @@ Key type
 .. autosummary::
    :toctree: api/
 
-   Key.parse_key
+   Key.from_abc
    Key.relative
 
 Tune type
