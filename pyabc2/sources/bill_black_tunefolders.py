@@ -50,7 +50,7 @@ class Collection:
                     for subfolder in self.subfolders
                 ]
             else:
-                return [f"{ITTL}tunefolders/{num}/{num}-ABC.rtf"]
+                return [f"{ITTL}tunefolders/{num}/{num}-all-ABC.rtf"]
 
     @property
     def files(self) -> list[Path]:
@@ -66,80 +66,65 @@ COLLECTIONS: list[Collection] = [
         key="aif",
         title="Allan's Irish Fiddler",
         folder="11",
+        urls=[
+            f"{ITTL}tunefolders/11/11-ABC.rtf",
+        ],
     ),
     Collection(
         key="bbmg",
         title="BB's Mostly Gems",
         folder="12",
-        urls=[
-            f"{ITTL}tunefolders/12/12-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="bs",
         title="Bulmer & Sharpley",
         folder="13",
-        urls=[
-            f"{ITTL}tunefolders/13/13-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="car",
         title="Carolan Tunes",
         folder="14",
-        urls=[
-            f"{ITTL}tunefolders/14/14-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="cre",
         title="Ceol Rince na hÉireann",
         folder="18",
-        urls=[
-            f"{ITTL}tunefolders/18/18-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="dmi",
         title="Dance Music of Ireland",
         folder="21",
+        urls=[
+            f"{ITTL}tunefolders/21/21-ABC.rtf",
+        ],
     ),
     Collection(
         key="dmwc",
         title="Dance Music of Willie Clancy",
         folder="22",
+        urls=[
+            f"{ITTL}tunefolders/22/22-ABC.rtf",
+        ],
     ),
     Collection(
         key="foinn",
         title="Foinn Seisiún",
         folder="25",
-        urls=[
-            f"{ITTL}tunefolders/25/25-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="jol",
         title="Johnny O'Leary of Sliabh Luachra",
         folder="31",
-        urls=[
-            f"{ITTL}tunefolders/31/31-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="levey",
         title="Levey Collection",
         folder="33",
-        urls=[
-            f"{ITTL}tunefolders/33/33-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="ofpc",
         title="O'Farrell's Pocket Companion",
         folder="48",
-        urls=[
-            f"{ITTL}tunefolders/48/48-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="moi",
@@ -159,9 +144,6 @@ COLLECTIONS: list[Collection] = [
         key="roche",
         title="Roche Collection",
         folder="53",
-        urls=[
-            f"{ITTL}tunefolders/53/53-all-ABC.rtf",
-        ],
     ),
 ]
 
