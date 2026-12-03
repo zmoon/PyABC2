@@ -1,5 +1,9 @@
 # Release notes
 
+## v0.1.6 (unreleased)
+
+* Update Eskin CCE San Diego ({pull}`118`)
+
 ## v0.1.5 (2026-11-03)
 
 * Update Bill Black ({pull}`117`)
