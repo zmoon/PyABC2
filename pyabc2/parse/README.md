@@ -1,11 +1,13 @@
-# New parser
+# Parser (`pyabc2.parse`)
 
 PEG parser using [pyparsing](https://pyparsing-docs.readthedocs.io/) [v3.3](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_3.html#new-features),
-producing a typed, parser-independent abstract syntax tree (AST).
+producing a typed, parser-independent abstract syntax tree (AST) that backs `pyabc2.Tune` ([`../tune.py`](../tune.py)).
 
 ## Architecture
 
-The package is structured as a layered, two-stage pipeline:
+The package is structured as a layered pipeline:
+
+* [`fields.py`](fields.py) — ABC v2.1 information field metadata table (`InfoField`, `INFO_FIELDS`, and allowed header/body/inline key sets) shared by the parser, linter, and `HeaderInfo`.
 
 * [`ast.py`](ast.py) — Parser-independent, frozen `@dataclass(slots=True)` AST nodes with source `Span(start, end)` offsets (pure Python stdlib, so downstream passes stay decoupled from `pyparsing` if a faster Rust/Python backend is ever introduced).
 * [`tokens.py`](tokens.py) — Shared public `pyparsing` leaf/compound tokens (`NOTE`, `REST`, `BAR_LINE`, `CHORD`, `GRACE_NOTES`, etc.), `ABCParseError`, and leaf value parsers.
@@ -31,7 +33,7 @@ Because PEG ordered choice (`|`) commits to the first matching branch, the gramm
 6. **Line-start `<letter>:`**: body info field lines restrict keys to valid body field letters and guard `:(?![|:])` so a music line starting with `A:|` or `G::` is never misclassified as an info field.
 7. **Comments (`%` / `%%`)**: captured directly inside the line grammar so `"100%"` inside chord symbols and escaped `\%` in field values are not truncated, and source `Span` offsets / `ParseException.explain()` carets stay exact.
 
-Integration with the top-level `pyabc2.Tune` API is planned as a separate follow-up step.
+High-level lazy tune wrapping (`Tune`, `HeaderInfo`) lives in [`pyabc2/tune.py`](../tune.py).
 
 ## Goals
 

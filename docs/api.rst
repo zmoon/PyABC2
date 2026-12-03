@@ -64,25 +64,37 @@ are available as instance attributes:
    Tune.titles
    Tune.type
    Tune.key
+   Tune.meter
+   Tune.unit_duration
    Tune.url
 
-Other metadata from the ABC can be found in the :attr:`Tune.header` dict,
-and the original ABC is present at :attr:`Tune.abc`.
+Other metadata from the ABC can be found in the :attr:`Tune.header`
+(:class:`~pyabc2.HeaderInfo`) mapping, and the original ABC is present at
+:attr:`Tune.abc`.
 
 .. autosummary::
    :toctree: api/
 
+   HeaderInfo
    Tune.header
    Tune.abc
 
-These methods/properties result from tune body parsing and repeat/ending expansion:
+These methods/properties parse the tune body lazily and support playback,
+validation, linting, and formatting:
 
 .. autosummary::
    :toctree: api/
 
+   Tune.is_parsed
+   Tune.parse
+   Tune.doc
    Tune.measures
+   Tune.play
    Tune.iter_notes
    Tune.print_measures
+   Tune.validate
+   Tune.lint
+   Tune.format
 
 Tune sources
 ============

@@ -1,7 +1,7 @@
 """
 Full traditional-music ABC v2.1 PEG parser using pyparsing.
 
-Composes tokens from :mod:`pyabc2.new_parse.tokens` into full header, body, and
+Composes tokens from :mod:`pyabc2.parse.tokens` into full header, body, and
 document grammars, and exposes :func:`parse_header`, :func:`parse_body`,
 :func:`parse_tune`, and :func:`render_railroad_diagram`.
 """
@@ -25,6 +25,7 @@ from .ast import (
     UnparsedNode,
 )
 from .basic import BASIC_BODY, BASIC_MUSIC_LINE
+from .fields import TUNE_BODY_FIELD_KEYS
 from .tokens import (
     _FULL_ENDING_BAR_PAT,
     _UNPARSED_CHAR,
@@ -78,7 +79,8 @@ __all__ = (
 
 # === Body item & line rules ===
 
-_BODY_INFO_KEYS = "IKLMmNPQRrsTUV+"
+# Body info-field keys from ABC v2.1 table (excluding `w`/`W`, parsed as LyricLine) plus `T:`/`+:`.
+_BODY_INFO_KEYS = "".join(sorted((TUNE_BODY_FIELD_KEYS - {"w", "W"}) | {"T"})) + "+"
 
 # Guard `:(?![|:])` prevents misclassifying a music line starting with `A:|` or `A::` as an info field.
 BODY_INFO_FIELD_LINE = _regex_token(
@@ -297,16 +299,16 @@ def parse_header(abc: str) -> TuneHeader:
 
 
 def parse_body(abc: str, *, strict: bool = True) -> TuneBody:
-    """Parse an ABC tune body into a :class:`~pyabc2.new_parse.ast.TuneBody` AST.
+    """Parse an ABC tune body into a :class:`~pyabc2.parse.ast.TuneBody` AST.
 
     Parameters
     ----------
     abc
         ABC tune body string (without tune header).
     strict
-        If ``True`` (default), raise :class:`~pyabc2.new_parse.tokens.ABCParseError` on
+        If ``True`` (default), raise :class:`~pyabc2.parse.tokens.ABCParseError` on
         unrecognized syntax. If ``False``, capture unrecognized text as
-        :class:`~pyabc2.new_parse.ast.UnparsedNode` items (``body.unparsed``) and coerce
+        :class:`~pyabc2.parse.ast.UnparsedNode` items (``body.unparsed``) and coerce
         reversed ending ranges; ending ranges wider than 32 are still rejected.
     """
     return _parse_with(TUNE_BODY if strict else _TOLERANT_TUNE_BODY, abc, TuneBody)

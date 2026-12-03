@@ -9,8 +9,8 @@ Supports the core subset of ABC v2.1 needed for many traditional melodies:
 - Variant endings (short ``|1`` / ``:|2`` and bracketed ``[1`` / ``[1,3`` / ``[1-3``)
 - Beam breaks (horizontal whitespace) and multi-line bodies
 
-Composes core tokens from :mod:`pyabc2.new_parse.tokens` and emits the exact same
-:mod:`pyabc2.new_parse.ast` types as the full parser in :mod:`pyabc2.new_parse.parser`.
+Composes core tokens from :mod:`pyabc2.parse.tokens` and emits the exact same
+:mod:`pyabc2.parse.ast` types as the full parser in :mod:`pyabc2.parse.parser`.
 """
 
 from __future__ import annotations

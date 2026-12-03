@@ -1,8 +1,8 @@
 """
-AST-to-ABC formatter and reflow pass for ``pyabc2.new_parse``.
+AST-to-ABC formatter and reflow pass for ``pyabc2.parse``.
 
-Serializes :class:`~pyabc2.new_parse.ast.TuneHeader`, :class:`~pyabc2.new_parse.ast.TuneBody`,
-and :class:`~pyabc2.new_parse.ast.TuneDocument` back to ABC text with opinionated default
+Serializes :class:`~pyabc2.parse.ast.TuneHeader`, :class:`~pyabc2.parse.ast.TuneBody`,
+and :class:`~pyabc2.parse.ast.TuneDocument` back to ABC text with opinionated default
 formatting (:class:`FormatConfig`) or opt-in lossless round-tripping
 (:meth:`FormatConfig.preserve`).
 """
@@ -463,7 +463,7 @@ def _reflow_music_items(items: Sequence[BodyItem], cfg: FormatConfig) -> list[st
 
 
 def format_header(header: TuneHeader, config: FormatConfig | None = None) -> str:
-    """Format a parsed :class:`~pyabc2.new_parse.ast.TuneHeader` into ABC text."""
+    """Format a parsed :class:`~pyabc2.parse.ast.TuneHeader` into ABC text."""
     cfg = config if config is not None else FormatConfig()
     out: list[str] = []
     for line in header.lines:
@@ -477,7 +477,7 @@ def format_header(header: TuneHeader, config: FormatConfig | None = None) -> str
 
 
 def format_body(body: TuneBody, config: FormatConfig | None = None) -> str:
-    """Format a parsed :class:`~pyabc2.new_parse.ast.TuneBody` into ABC text."""
+    """Format a parsed :class:`~pyabc2.parse.ast.TuneBody` into ABC text."""
     cfg = config if config is not None else FormatConfig()
     if cfg.bars_per_line is not None and cfg.bars_per_line <= 0:
         raise ValueError(f"bars_per_line must be positive, got {cfg.bars_per_line}")
@@ -597,7 +597,7 @@ def format_body(body: TuneBody, config: FormatConfig | None = None) -> str:
 
 
 def format_tune(doc: TuneDocument, config: FormatConfig | None = None) -> str:
-    """Format a complete :class:`~pyabc2.new_parse.ast.TuneDocument` into ABC text."""
+    """Format a complete :class:`~pyabc2.parse.ast.TuneDocument` into ABC text."""
     cfg = config if config is not None else FormatConfig()
     hdr = format_header(doc.header, cfg)
     body = format_body(doc.body, cfg)

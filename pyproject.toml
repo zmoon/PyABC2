@@ -10,7 +10,9 @@ license = {file = "LICENSE"}
 classifiers = ["License :: OSI Approved :: MIT License"]
 dynamic = ["version", "description"]
 requires-python = ">=3.10,<4"
-dependencies = []
+dependencies = [
+    "pyparsing ~=3.3",
+]
 
 [project.urls]
 Home = "https://github.com/zmoon/PyABC2"
@@ -32,9 +34,6 @@ abcjs-widget = [
 abcjs-headless = [
     "cairosvg",
     "nodejs-wheel-binaries",
-]
-peg = [
-    "pyparsing ~=3.3",
 ]
 test = [
     "mypy",

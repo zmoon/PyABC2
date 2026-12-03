@@ -1,12 +1,12 @@
 """
-Tests for pyabc2.new_parse formatting, reflow, linting, and span-based autofixes.
+Tests for pyabc2.parse formatting, reflow, linting, and span-based autofixes.
 """
 
 import pytest
 
 pytest.importorskip("pyparsing")
 
-from pyabc2.new_parse import (
+from pyabc2.parse import (
     FormatConfig,
     Span,
     TextEdit,
@@ -255,15 +255,17 @@ def test_lint_incomplete_deco_informal_deco_prose_cross_bar_and_headers() -> Non
     assert [f.code for f in lint_body(xbar)] == ["cross-bar-tuplet"]
     assert lint_body(xbar, ignore={"cross-bar-tuplet"}) == []
 
-    # Header missing required & duplicate single-value fields
-    bad_hdr = parse_tune("M:4/4\nM:6/8\nK:G\nG2 |\n")
+    # Header missing required & duplicate single-value fields, plus disallowed header/inline fields
+    bad_hdr = parse_tune("M:4/4\nM:6/8\nw: not allowed in header\nK:G\nG2 [T:Nope] |\n")
     hdr_codes = [f.code for f in lint_tune(bad_hdr)]
     assert "header-duplicate-field" in hdr_codes
+    assert "invalid-header-field" in hdr_codes
+    assert "invalid-inline-field" in hdr_codes
     assert hdr_codes.count("header-missing-required") == 2  # X: and T:
 
 
 def test_apply_fixes_skips_overlapping_edits() -> None:
-    from pyabc2.new_parse import LintFinding
+    from pyabc2.parse import LintFinding
 
     f1 = LintFinding("warning", "a", "first", edits=(TextEdit(Span(1, 4), "XXX"),))
     f2 = LintFinding("warning", "b", "overlap", edits=(TextEdit(Span(2, 5), "YYY"),))

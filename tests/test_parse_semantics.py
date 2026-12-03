@@ -1,5 +1,5 @@
 """
-Tests for pyabc2.new_parse semantic passes: measures, playback, and validation.
+Tests for pyabc2.parse semantic passes: measures, playback, and validation.
 """
 
 from fractions import Fraction
@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("pyparsing")
 
 from pyabc2 import Key, Tune
-from pyabc2.new_parse import (
+from pyabc2.parse import (
     ResolvedChord,
     ResolvedNote,
     ResolvedRest,

@@ -1,5 +1,39 @@
 # Release notes
 
+## v0.2.0 (unreleased)
+
+### Breaking changes
+
+* Replace the legacy regex parser in `pyabc2/parse.py` with a full PEG parser subpackage
+  ({mod}`pyabc2.parse`) built on `pyparsing ~=3.3` (now a required core dependency).
+* Move {class}`~pyabc2.Tune` into its own module ({mod}`pyabc2.tune`, still re-exported at
+  top-level `pyabc2.Tune` and `pyabc2.parse.Tune`).
+* {class}`~pyabc2.Tune` now parses only the ABC header eagerly and parses the music body lazily
+  via {meth}`~pyabc2.Tune.parse` (or on first access to {attr}`~pyabc2.Tune.doc`,
+  {attr}`~pyabc2.Tune.measures`, {meth}`~pyabc2.Tune.play`, {meth}`~pyabc2.Tune.iter_notes`,
+  {meth}`~pyabc2.Tune.validate`, {meth}`~pyabc2.Tune.lint`, or {meth}`~pyabc2.Tune.format`).
+* {attr}`~pyabc2.Tune.measures` now returns written (source-order) {class}`~pyabc2.parse.Measure`
+  objects instead of unfolded `list[list[Note]]`. Use {meth}`~pyabc2.Tune.play` for unfolded
+  measures with repeats, variant endings, and `P:` part order expanded; {meth}`~pyabc2.Tune.iter_notes`
+  continues to yield the unfolded melody stream.
+* {attr}`~pyabc2.Tune.header` is now a {class}`~pyabc2.HeaderInfo` mapping supporting lookup by
+  either field name (e.g. `tune.header["key"]`) or ABC letter (`tune.header["K"]` / `tune.header["K:"]`),
+  plus `get_all()` for repeated fields instead of numbered `"tune title 2"` keys.
+* {class}`~pyabc2.Tune` now accurately honors `L:` unit note lengths (and ABC v2.1 meter-based
+  defaults), bar-scoped accidentals, broken rhythms, general `(p:q:r` tuplets, chords, and 3+
+  variant endings.
+
+### New features
+
+* Parser-independent ABC v2.1 AST (`pyabc2.parse.ast`), layered pedagogical + full PEG grammars
+  (`basic.py`, `parser.py`), and optional railroad diagram rendering (`render_railroad_diagram`).
+* Measure resolution (`extract_measures`), playback (`play_measures`, `iter_notes` with optional
+  `merge_ties` and `chord_strategy`), and validation (`validate_tune`: measure durations with
+  pickup rules, `w:` lyric alignment, structural AST checks).
+* AST formatter/reflow (`format_tune`, `FormatConfig`) and Ruff-like data-driven linter with
+  surgical span-based autofixes (`lint_tune`, `fix_abc`).
+* All Norbeck archive tunes (including chords) now load cleanly without expected failures.
+
 ## v0.1.5 (2026-11-03)
 
 * Update Bill Black ({pull}`117`)

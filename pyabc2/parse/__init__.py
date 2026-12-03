@@ -2,6 +2,10 @@
 PEG parser for ABC v2.1 notation (built on pyparsing, emitting a parser-independent AST).
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from .ast import (
     BacktickNode,
     BarLineNode,
@@ -38,6 +42,15 @@ from .ast import (
     VoiceOverlayNode,
 )
 from .basic import parse_basic_body
+from .fields import (
+    FIELD_NAME_TO_KEY,
+    FILE_HEADER_FIELD_KEYS,
+    INFO_FIELDS,
+    TUNE_BODY_FIELD_KEYS,
+    TUNE_HEADER_FIELD_KEYS,
+    TUNE_INLINE_FIELD_KEYS,
+    InfoField,
+)
 from .format import FormatConfig, format_body, format_header, format_tune
 from .lint import LintFinding, TextEdit, apply_fixes, fix_abc, lint_body, lint_tune
 from .measures import (
@@ -65,6 +78,18 @@ from .validate import (
     validate_tune,
 )
 
+if TYPE_CHECKING:
+    from ..tune import HeaderInfo, Tune
+
+
+def __getattr__(name: str) -> object:
+    if name in ("Tune", "HeaderInfo"):
+        from .. import tune
+
+        return getattr(tune, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = (
     "ABCParseError",
     "BacktickNode",
@@ -81,9 +106,14 @@ __all__ = (
     "DecorationNode",
     "Diagnostic",
     "DurationSpec",
+    "FIELD_NAME_TO_KEY",
+    "FILE_HEADER_FIELD_KEYS",
     "FormatConfig",
     "GraceNotesNode",
+    "HeaderInfo",
     "HeaderLine",
+    "INFO_FIELDS",
+    "InfoField",
     "InfoFieldNode",
     "InlineFieldNode",
     "LineBreakNode",
@@ -101,7 +131,11 @@ __all__ = (
     "SlurStartNode",
     "SpacerNode",
     "Span",
+    "TUNE_BODY_FIELD_KEYS",
+    "TUNE_HEADER_FIELD_KEYS",
+    "TUNE_INLINE_FIELD_KEYS",
     "TextEdit",
+    "Tune",
     "TuneBody",
     "TuneDocument",
     "TuneHeader",

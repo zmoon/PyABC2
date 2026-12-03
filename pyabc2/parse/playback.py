@@ -1,7 +1,7 @@
 """
 Repeat, variant-ending, and part-order playback over resolved measures.
 
-Unfolds a sequence of :class:`~pyabc2.new_parse.measures.Measure` objects into
+Unfolds a sequence of :class:`~pyabc2.parse.measures.Measure` objects into
 played order and extracts monophonic :class:`~pyabc2.note.Note` melody streams.
 """
 
@@ -288,7 +288,7 @@ def play_tune(
     octave_base: int = _DEFAULT_OCTAVE_BASE,
     max_passes: int = 16,
 ) -> list[Measure]:
-    """Extract and play through all measures of a :class:`~pyabc2.new_parse.ast.TuneDocument`."""
+    """Extract and play through all measures of a :class:`~pyabc2.parse.ast.TuneDocument`."""
     measures = extract_measures_from_tune(doc, octave_base=octave_base)
     part_order: str | None = None
     for field in doc.header.fields:
