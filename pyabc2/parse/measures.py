@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import Literal, TypeAlias
+from typing import Literal, TypeAlias, assert_never
 
 from ..key import Key
 from ..note import Note
@@ -139,6 +139,8 @@ class Measure:
                 else:
                     dur_s = _format_duration_fraction(ev.duration / self.unit_duration)
                 tokens.append(f"{ev.kind}{dur_s}")
+            else:
+                assert_never(ev)
         return " ".join(tokens)
 
 
@@ -369,13 +371,15 @@ def _scale_event(ev: ResolvedEvent, factor: Fraction) -> ResolvedEvent:
         return replace(ev, note=scaled)
     if isinstance(ev, ResolvedRest):
         return replace(ev, duration=ev.duration * factor)
-    scaled_notes = []
-    for n in ev.notes:
-        sn = Note(n.value, n.duration * factor)
-        sn._class_name = n._class_name
-        sn._octave = n._octave
-        scaled_notes.append(sn)
-    return replace(ev, notes=tuple(scaled_notes), duration=ev.duration * factor)
+    if isinstance(ev, ResolvedChord):
+        scaled_notes = []
+        for n in ev.notes:
+            sn = Note(n.value, n.duration * factor)
+            sn._class_name = n._class_name
+            sn._octave = n._octave
+            scaled_notes.append(sn)
+        return replace(ev, notes=tuple(scaled_notes), duration=ev.duration * factor)
+    assert_never(ev)
 
 
 # === Main measure extraction pass ===
