@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, assert_never
 
 from ..pitch import pitch_class_value
 from .ast import (
@@ -165,11 +165,15 @@ def _format_chord(node: ChordNode, cfg: FormatConfig) -> str:
 
 
 def _field_spacing(original: str, value: str, cfg: FormatConfig) -> str:
-    if cfg.header_spacing == "preserve":
-        return original
-    if cfg.header_spacing == "single":
-        return " " if value else ""
-    return ""
+    match cfg.header_spacing:
+        case "preserve":
+            return original
+        case "single":
+            return " " if value else ""
+        case "none":
+            return ""
+        case _:
+            assert_never(cfg.header_spacing)
 
 
 def _format_info_field(node: InfoFieldNode, cfg: FormatConfig) -> str:
@@ -187,60 +191,66 @@ def _format_inline_field(node: InlineFieldNode, cfg: FormatConfig) -> str:
 
 
 def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
-    if isinstance(item, NoteNode):
-        return _format_note(item)
-    if isinstance(item, RestNode):
-        return f"{item.kind}{_format_duration(item.duration)}"
-    if isinstance(item, BarLineNode):
-        return item.symbol
-    if isinstance(item, VariantEndingNode):
-        return f"[{item.raw}" if item.bracketed else item.raw
-    if isinstance(item, BeamBreakNode):
-        return item.raw if cfg.bar_spacing == "preserve" else " "
-    if isinstance(item, ChordNode):
-        return _format_chord(item, cfg)
-    if isinstance(item, GraceNotesNode):
-        if cfg.strip_grace_notes:
-            return None
-        slash = "/" if item.acciaccatura else ""
-        inner = "".join(_format_note(n) for n in item.notes)
-        return "{" + slash + inner + "}"
-    if isinstance(item, DecorationNode):
-        if cfg.strip_decorations:
-            return None
-        return _format_decoration(item)
-    if isinstance(item, ChordSymbolNode):
-        if cfg.strip_chord_symbols:
-            return None
-        escaped = item.text.replace('"', '\\"')
-        return f'"{escaped}"'
-    if isinstance(item, SlurStartNode):
-        return ".(" if item.dotted else "("
-    if isinstance(item, SlurEndNode):
-        return ")"
-    if isinstance(item, TupletNode):
-        return item.raw
-    if isinstance(item, BrokenRhythmNode):
-        return item.symbol
-    if isinstance(item, InlineFieldNode):
-        return _format_inline_field(item, cfg)
-    if isinstance(item, BacktickNode):
-        return "`"
-    if isinstance(item, SpacerNode):
-        return f"y{item.width}" if item.width is not None else "y"
-    if isinstance(item, LineBreakNode):
-        if cfg.line_break_style == "preserve":
+    match item:
+        case NoteNode():
+            return _format_note(item)
+        case RestNode():
+            return f"{item.kind}{_format_duration(item.duration)}"
+        case BarLineNode():
             return item.symbol
-        if cfg.line_break_style == "dollar":
-            return "$"
-        if cfg.line_break_style == "newline":
-            return "\n"
-        return None
-    if isinstance(item, VoiceOverlayNode):
-        return "&"
-    if isinstance(item, UnparsedNode):
-        return item.raw
-    return None  # pragma: no cover
+        case VariantEndingNode():
+            return f"[{item.raw}" if item.bracketed else item.raw
+        case BeamBreakNode():
+            return item.raw if cfg.bar_spacing == "preserve" else " "
+        case ChordNode():
+            return _format_chord(item, cfg)
+        case GraceNotesNode():
+            if cfg.strip_grace_notes:
+                return None
+            slash = "/" if item.acciaccatura else ""
+            inner = "".join(_format_note(n) for n in item.notes)
+            return "{" + slash + inner + "}"
+        case DecorationNode():
+            if cfg.strip_decorations:
+                return None
+            return _format_decoration(item)
+        case ChordSymbolNode():
+            if cfg.strip_chord_symbols:
+                return None
+            escaped = item.text.replace('"', '\\"')
+            return f'"{escaped}"'
+        case SlurStartNode():
+            return ".(" if item.dotted else "("
+        case SlurEndNode():
+            return ")"
+        case TupletNode():
+            return item.raw
+        case BrokenRhythmNode():
+            return item.symbol
+        case InlineFieldNode():
+            return _format_inline_field(item, cfg)
+        case BacktickNode():
+            return "`"
+        case SpacerNode():
+            return f"y{item.width}" if item.width is not None else "y"
+        case LineBreakNode():
+            match cfg.line_break_style:
+                case "preserve":
+                    return item.symbol
+                case "dollar":
+                    return "$"
+                case "newline":
+                    return "\n"
+                case "strip":
+                    return None
+                case _:
+                    assert_never(cfg.line_break_style)
+        case VoiceOverlayNode():
+            return "&"
+        case UnparsedNode():
+            return item.raw
+        case _:
+            assert_never(item)
 
 
 def _normalize_items_spacing(items: Sequence[BodyItem], cfg: FormatConfig) -> list[BodyItem]:
@@ -459,6 +469,8 @@ def format_header(header: TuneHeader, config: FormatConfig | None = None) -> str
             out.append(_format_comment(line.comment))
         elif isinstance(line, BlankLine):
             out.append("")
+        else:
+            assert_never(line)
     return "\n".join(out)
 
 
@@ -573,6 +585,8 @@ def format_body(body: TuneBody, config: FormatConfig | None = None) -> str:
             out.append(_format_comment(line.comment))
         elif isinstance(line, BlankLine):
             out.append("")
+        else:
+            assert_never(line)
         idx += 1
 
     _flush_reflow()

@@ -36,6 +36,7 @@ abcjs-headless = [
     "nodejs-wheel-binaries",
 ]
 test = [
+    "coverage >=7.6",
     "mypy",
     "pandas-stubs ==2.*",
     "pytest",
@@ -93,3 +94,9 @@ ignore = ["pyabc2/sources/_lzstring.py"]
 
 [tool.coverage.run]
 omit = ["pyabc2/sources/_lzstring.py"]
+
+[tool.coverage.report]
+exclude_also = [
+    'case _:\n\s*assert_never\(',
+    'assert_never\(',
+]
