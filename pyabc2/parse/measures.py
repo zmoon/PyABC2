@@ -1,8 +1,8 @@
 """
 Measure grouping and musical resolution over the ABC AST.
 
-Converts a :class:`~pyabc2.new_parse.ast.TuneBody` or
-:class:`~pyabc2.new_parse.ast.TuneDocument` into resolved :class:`Measure` objects:
+Converts a :class:`~pyabc2.parse.ast.TuneBody` or
+:class:`~pyabc2.parse.ast.TuneDocument` into resolved :class:`Measure` objects:
 
 - Active ``K:`` / ``M:`` / ``L:`` / ``P:`` context tracking (line and inline)
 - Bar-scoped accidentals (explicit ``^``, ``_``, ``=`` persist per pitch+octave until the next bar)
@@ -330,7 +330,7 @@ def extract_measures(
     unit_duration: Fraction | str | None = None,
     octave_base: int = _DEFAULT_OCTAVE_BASE,
 ) -> list[Measure]:
-    """Group a parsed :class:`~pyabc2.new_parse.ast.TuneBody` into resolved :class:`Measure`s."""
+    """Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`s."""
     active_key = key if isinstance(key, Key) else parse_key_field(key)
 
     if isinstance(meter, str):

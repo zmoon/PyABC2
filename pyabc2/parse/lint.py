@@ -1,9 +1,9 @@
 """
-Data-driven ABC linter and surgical span-based autofixer for ``pyabc2.new_parse``.
+Data-driven ABC linter and surgical span-based autofixer for ``pyabc2.parse``.
 
 Operates on parsed ASTs (typically parsed with ``strict=False``) and emits
 :class:`LintFinding` items with optional :class:`TextEdit` patches targeting exact
-source :class:`~pyabc2.new_parse.ast.Span` offsets (Ruff-like safe vs. unsafe fixes).
+source :class:`~pyabc2.parse.ast.Span` offsets (Ruff-like safe vs. unsafe fixes).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from .ast import (
     ChordNode,
     DecorationNode,
     InfoFieldNode,
+    InlineFieldNode,
     LineBreakNode,
     MusicLine,
     NoteNode,
@@ -33,6 +34,7 @@ from .ast import (
     UnparsedNode,
     VariantEndingNode,
 )
+from .fields import TUNE_HEADER_FIELD_KEYS, TUNE_INLINE_FIELD_KEYS
 from .parser import parse_body, parse_tune
 from .validate import _RE_USER_DEF, _collect_declared_decorations, _line_has_aligned_lyrics
 
@@ -224,7 +226,7 @@ def lint_body(
     ignore: Collection[str] = (),
     declared_decorations: set[str] | None = None,
 ) -> list[LintFinding]:
-    """Run data-driven lint checks on a :class:`~pyabc2.new_parse.ast.TuneBody` AST."""
+    """Run data-driven lint checks on a :class:`~pyabc2.parse.ast.TuneBody` AST."""
     ignored = set(ignore)
     findings: list[LintFinding] = []
     declared = set(declared_decorations or ())
@@ -305,6 +307,18 @@ def lint_body(
             elif isinstance(item, SlurEndNode):
                 if i not in consumed_indices and slur_depth > 0:
                     slur_depth -= 1
+
+            # 0. Disallowed inline info field (e.g. `[T:Title]`, `[X:1]`, `[C:Composer]`).
+            if isinstance(item, InlineFieldNode) and item.key not in TUNE_INLINE_FIELD_KEYS:
+                _emit(
+                    LintFinding(
+                        severity="warning",
+                        code="invalid-inline-field",
+                        message=f"info field '[{item.key}:...]' is not allowed inline per ABC v2.1 §3.0",
+                        span=item.span,
+                    )
+                )
+                continue
 
             # 1. Deprecated `!` line break.
             if isinstance(item, LineBreakNode) and item.symbol == "!":
@@ -573,7 +587,7 @@ def lint_tune(
     *,
     ignore: Collection[str] = (),
 ) -> list[LintFinding]:
-    """Run header and body lint checks on a complete :class:`~pyabc2.new_parse.ast.TuneDocument`."""
+    """Run header and body lint checks on a complete :class:`~pyabc2.parse.ast.TuneDocument`."""
     ignored = set(ignore)
     findings: list[LintFinding] = []
 
@@ -583,6 +597,15 @@ def lint_tune(
 
     seen_counts: dict[str, int] = {}
     for field in doc.header.fields:
+        if field.key != "+" and field.key not in TUNE_HEADER_FIELD_KEYS:
+            _emit(
+                LintFinding(
+                    severity="warning",
+                    code="invalid-header-field",
+                    message=f"info field '{field.key}:' is not allowed in the tune header per ABC v2.1 §3.0",
+                    span=field.span,
+                )
+            )
         seen_counts[field.key] = seen_counts.get(field.key, 0) + 1
         if field.key in _SINGLE_VALUE_HEADER_KEYS and seen_counts[field.key] > 1:
             _emit(

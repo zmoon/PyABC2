@@ -1,8 +1,8 @@
 """
 Shared pyparsing tokens, leaf helpers, and error types for ABC v2.1 parsing.
 
-Both :mod:`pyabc2.new_parse.basic` (pedagogical core parser) and
-:mod:`pyabc2.new_parse.parser` (full traditional-music parser) compose their
+Both :mod:`pyabc2.parse.basic` (pedagogical core parser) and
+:mod:`pyabc2.parse.parser` (full traditional-music parser) compose their
 grammars from the tokens defined here.
 """
 

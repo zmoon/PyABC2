@@ -1,5 +1,5 @@
 """
-Tests for the PEG ABC parser in pyabc2.new_parse.
+Tests for the PEG ABC parser in pyabc2.parse.
 """
 
 from fractions import Fraction
@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("pyparsing")
 
-from pyabc2.new_parse import (
+from pyabc2.parse import (
     ABCParseError,
     BacktickNode,
     BarLineNode,
@@ -353,7 +353,7 @@ def test_chord_item_order_preserved() -> None:
 
 
 def test_public_tokens_module() -> None:
-    from pyabc2.new_parse import tokens
+    from pyabc2.parse import tokens
 
     note = tokens.NOTE.parse_string("^G,2-", parse_all=True)[0]
     assert isinstance(note, NoteNode)

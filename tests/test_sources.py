@@ -115,12 +115,11 @@ def test_norbeck_load():
     jigs = norbeck.load("jigs")  # jigs only
     hps = norbeck.load("hornpipes")
 
-    # One of the expected failures (has chords)
-    assert "Pride of Petravore, The" not in {t.title for t in tunes}
-    assert "Pride of Petravore, The" not in {t.title for t in hps}
+    # Tunes with chords (e.g. Pride of Petravore) now load cleanly
+    assert "Pride of Petravore, The" in {t.title for t in tunes}
+    assert "Pride of Petravore, The" in {t.title for t in hps}
 
-    n_exp_fail = sum(len(lst) for d in norbeck._EXPECTED_FAILURES.values() for lst in d.values())
-    assert len(tunes) == NORBECK_IRISH_COUNT - n_exp_fail
+    assert len(tunes) == NORBECK_IRISH_COUNT
 
     assert 0 < len(jigs) < len(tunes)
     assert all(t in tunes for t in jigs)
@@ -296,8 +295,9 @@ def test_load_url_eskin(netloc, param):
     tune = load_url(url)
     assert tune.title == "For The Love Of Music"
     assert str(tune.key) == "Gmaj"
-    assert len(tune.measures) == 16
-    assert len(tune.measures[0]) == len(tune.measures[-1]) == 9
+    assert len(tune.measures) == 12
+    assert len(tune.play()) == 16
+    assert len(tune.measures[0].events) == len(tune.measures[-1].events) == 9
     assert tune.abc + "\n" == "X:\n" + examples["for the love of music"]
 
 

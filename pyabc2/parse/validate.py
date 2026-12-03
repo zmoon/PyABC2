@@ -410,7 +410,7 @@ def validate_ast(
     *,
     declared_decorations: set[str] | None = None,
 ) -> list[Diagnostic]:
-    """Run structural checks on a :class:`~pyabc2.new_parse.ast.TuneBody` AST."""
+    """Run structural checks on a :class:`~pyabc2.parse.ast.TuneBody` AST."""
     diagnostics: list[Diagnostic] = []
     declared = set(declared_decorations or ())
     slur_stack: list[Span] = []
