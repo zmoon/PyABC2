@@ -2,6 +2,8 @@
 
 ## v0.2.0 (unreleased)
 
+* Update min Python to 3.11
+
 ### Breaking changes
 
 * Replace the legacy regex parser in `pyabc2/parse.py` with a full PEG parser subpackage
