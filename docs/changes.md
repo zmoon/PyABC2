@@ -32,7 +32,6 @@
 * Add {meth}`~pyabc2.Key.from_abc` (and `pyabc2.parse.parse_key`, `parse_note`,
   `parse_unit_duration`) for ABC-specific `K:` / note / `L:` parsing while keeping
   {class}`~pyabc2.Key` focused on music theory.
-
 * Parser-independent ABC v2.1 AST (`pyabc2.parse.ast`), layered pedagogical + full PEG grammars
   (`basic.py`, `parser.py`), and optional railroad diagram rendering (`render_railroad_diagram`).
 * Measure resolution (`extract_measures`), playback (`play_measures`, `iter_notes` with optional
