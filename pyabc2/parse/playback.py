@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from typing import Literal
 
-from ..note import _DEFAULT_OCTAVE_BASE, Note
+from ..note import Note
 from .ast import TuneDocument
 from .measures import (
     Measure,
@@ -285,7 +285,7 @@ def play_measures(
 def play_tune(
     doc: TuneDocument,
     *,
-    octave_base: int = _DEFAULT_OCTAVE_BASE,
+    octave_base: int = 4,
     max_passes: int = 16,
 ) -> list[Measure]:
     """Extract and play through all measures of a :class:`~pyabc2.parse.ast.TuneDocument`."""

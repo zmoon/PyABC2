@@ -9,7 +9,8 @@ from functools import partial
 import pytest
 
 from pyabc2.key import Key
-from pyabc2.note import Note, _octave_from_abc_parts
+from pyabc2.note import Note
+from pyabc2.parse.measures import _octave_from_abc_parts
 from pyabc2.pitch import (
     Pitch,
     PitchClass,
