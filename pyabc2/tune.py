@@ -27,9 +27,7 @@ from .parse import (
     default_unit_duration,
     extract_measures,
     format_tune,
-)
-from .parse import iter_notes as _iter_notes_from_measures
-from .parse import (
+    iter_notes,
     lint_tune,
     parse_body,
     parse_header,
@@ -333,7 +331,7 @@ class Tune:
     ) -> Iterator[Note]:
         """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from :meth:`play`."""
         strategy = self._chord_strategy if chord_strategy is None else chord_strategy
-        return _iter_notes_from_measures(
+        return iter_notes(
             self.play(),
             merge_ties=merge_ties,
             chord_strategy=strategy,
