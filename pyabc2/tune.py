@@ -12,30 +12,33 @@ from typing import Literal
 
 from .key import Key
 from .note import Note
-from .parse.ast import InfoFieldNode, Span, TuneBody, TuneDocument, TuneHeader
-from .parse.fields import FIELD_NAME_TO_KEY, INFO_FIELDS
-from .parse.format import FormatConfig, _format_duration_fraction, format_tune
-from .parse.lint import LintFinding, lint_tune
-from .parse.measures import (
+from .parse import (
+    FIELD_NAME_TO_KEY,
+    INFO_FIELDS,
+    Diagnostic,
+    FormatConfig,
+    InfoFieldNode,
+    LintFinding,
     Measure,
-    ResolvedChord,
-    ResolvedNote,
-    ResolvedRest,
-    _parse_unit_duration,
+    Span,
+    TuneBody,
+    TuneDocument,
+    TuneHeader,
     default_unit_duration,
     extract_measures,
-    parse_key_field,
-    parse_meter,
+    format_tune,
 )
-from .parse.parser import parse_body, parse_header, parse_tune
-from .parse.playback import iter_notes as _iter_notes_from_measures
-from .parse.playback import play_measures
-from .parse.validate import (
-    Diagnostic,
-    _collect_declared_decorations,
-    validate_ast,
-    validate_lyrics,
-    validate_measures,
+from .parse import iter_notes as _iter_notes_from_measures
+from .parse import (
+    lint_tune,
+    parse_body,
+    parse_header,
+    parse_key,
+    parse_meter,
+    parse_tune,
+    parse_unit_duration,
+    play_measures,
+    validate_tune,
 )
 
 __all__ = (
@@ -228,7 +231,7 @@ class Tune:
 
         key_raw = self.header.get("K", "C")
         try:
-            self.key: Key = parse_key_field(key_raw)
+            self.key: Key = parse_key(key_raw)
         except ValueError:
             if strict:
                 raise
@@ -248,7 +251,7 @@ class Tune:
         unit_raw = self.header.get("L")
         if unit_raw is not None:
             try:
-                self.unit_duration: Fraction = _parse_unit_duration(unit_raw)
+                self.unit_duration: Fraction = parse_unit_duration(unit_raw)
             except ValueError:
                 if strict:
                     raise
@@ -361,34 +364,11 @@ class Tune:
         ms = self.play() if played else self.measures
         nd = max(len(str(len(ms))), 1)
         for i, measure in enumerate(ms[:n], start=1):
-            tokens: list[str] = []
-            for ev in measure.events:
-                if isinstance(ev, ResolvedNote):
-                    tokens.append(
-                        ev.note.to_abc(key=measure.key, unit_duration=measure.unit_duration)
-                    )
-                elif isinstance(ev, ResolvedChord):
-                    inner = "".join(
-                        note.to_abc(key=measure.key, unit_duration=measure.unit_duration)
-                        for note in ev.notes
-                    )
-                    tokens.append(f"[{inner}]")
-                elif isinstance(ev, ResolvedRest):
-                    if ev.multi_measure_count is not None:
-                        dur_s = str(ev.multi_measure_count) if ev.multi_measure_count != 1 else ""
-                    else:
-                        dur_s = _format_duration_fraction(ev.duration / measure.unit_duration)
-                    tokens.append(f"{ev.kind}{dur_s}")
-            print(f"{i:0{nd}d}: {' '.join(tokens)}")
+            print(f"{i:0{nd}d}: {measure.to_abc()}")
 
     def validate(self) -> list[Diagnostic]:
         """Run AST, lyric, and measure-duration validation on this tune."""
-        declared = _collect_declared_decorations(self.doc.header.fields)
-        return [
-            *validate_ast(self.doc.body, declared_decorations=declared),
-            *validate_lyrics(self.doc.body),
-            *validate_measures(self.measures),
-        ]
+        return validate_tune(self.doc, measures=self.measures)
 
     def lint(self, *, ignore: Collection[str] = ()) -> list[LintFinding]:
         """Run data-driven lint checks on this tune."""

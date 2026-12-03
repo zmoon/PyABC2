@@ -534,12 +534,16 @@ def validate_body(
     ]
 
 
-def validate_tune(doc: TuneDocument) -> list[Diagnostic]:
+def validate_tune(
+    doc: TuneDocument,
+    *,
+    measures: Sequence[Measure] | None = None,
+) -> list[Diagnostic]:
     """Run AST, lyric, and measure-duration validations on a complete :class:`TuneDocument`."""
     declared = _collect_declared_decorations(doc.header.fields)
-    measures = extract_measures_from_tune(doc)
+    ms = extract_measures_from_tune(doc) if measures is None else measures
     return [
         *validate_ast(doc.body, declared_decorations=declared),
         *validate_lyrics(doc.body),
-        *validate_measures(measures),
+        *validate_measures(ms),
     ]

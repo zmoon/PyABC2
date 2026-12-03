@@ -8,7 +8,6 @@ source :class:`~pyabc2.parse.ast.Span` offsets (Ruff-like safe vs. unsafe fixes)
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -35,7 +34,9 @@ from .ast import (
     VariantEndingNode,
 )
 from .fields import TUNE_HEADER_FIELD_KEYS, TUNE_INLINE_FIELD_KEYS
+from .measures import parse_meter, parse_unit_duration
 from .parser import parse_body, parse_tune
+from .tokens import _RE_ENDING_SPEC
 from .validate import _RE_USER_DEF, _collect_declared_decorations, _line_has_aligned_lyrics
 
 __all__ = (
@@ -47,9 +48,6 @@ __all__ = (
     "lint_tune",
 )
 
-_RE_ENDING_CONT = re.compile(r"^,\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$")
-_RE_INLINE_METER_VAL = re.compile(r"^:(?:C\|?|\d+/\d+|\(?\d+(?:\+\d+)+\)?/\d+|none)$")
-_RE_INLINE_UNIT_VAL = re.compile(r"^:(?:\d+/\d+|\d+)$")
 _SINGLE_VALUE_HEADER_KEYS = frozenset({"X", "M", "L", "K"})
 _REQUIRED_HEADER_KEYS = ("X", "T", "K")
 
@@ -168,6 +166,22 @@ def _find_n_rhythmic_notes(items: Sequence[BodyItem], start_idx: int, count: int
         else:
             return None
     return j if found == count else None
+
+
+def _is_valid_inline_meter_or_unit(key: str, raw_after_colon: str) -> bool:
+    val = raw_after_colon.strip()
+    if not val:
+        return False
+    try:
+        if key == "M":
+            parse_meter(val)
+            return True
+        if key == "L":
+            parse_unit_duration(val)
+            return True
+    except ValueError:
+        return False
+    return False
 
 
 def _line_has_stray_prose(
@@ -405,7 +419,8 @@ def lint_body(
 
             # 4. Space before comma in variant ending list: `|1 ,3` -> `|1,3`.
             if (
-                _RE_ENDING_CONT.match(raw) is not None
+                raw.startswith(",")
+                and _RE_ENDING_SPEC.fullmatch(raw[1:]) is not None
                 and isinstance(prev_it, BeamBreakNode)
                 and isinstance(prev2_it, VariantEndingNode)
                 and prev2_it.label is None
@@ -477,10 +492,7 @@ def lint_body(
                 raw.startswith(":")
                 and isinstance(prev_it, DecorationNode)
                 and prev_it.span.end == item.span.start
-                and (
-                    (prev_it.symbol == "M" and _RE_INLINE_METER_VAL.match(raw) is not None)
-                    or (prev_it.symbol == "L" and _RE_INLINE_UNIT_VAL.match(raw) is not None)
-                )
+                and _is_valid_inline_meter_or_unit(prev_it.symbol, raw[1:])
             ):
                 full_span = Span(prev_it.span.start, item.span.end)
                 fixed = f"[{prev_it.symbol}{raw}]"

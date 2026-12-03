@@ -19,7 +19,14 @@ from fractions import Fraction
 from typing import Literal, TypeAlias
 
 from ..key import Key
-from ..note import _DEFAULT_OCTAVE_BASE, Note, _octave_from_abc_parts
+from ..note import (
+    _ACCIDENTAL_ABC_TO_ASCII,
+    _DEFAULT_KEY,
+    _DEFAULT_OCTAVE_BASE,
+    _DEFAULT_UNIT_DURATION,
+    Note,
+    _octave_from_abc_parts,
+)
 from ..pitch import ACCIDENTAL_DVALUES, pitch_class_value
 from .ast import (
     BarLineNode,
@@ -48,21 +55,14 @@ __all__ = (
     "default_unit_duration",
     "extract_measures",
     "extract_measures_from_tune",
-    "parse_key_field",
+    "parse_key",
     "parse_meter",
+    "parse_note",
+    "parse_unit_duration",
 )
-
-_ABC_ACC_TO_ASCII: dict[str, str] = {
-    "^": "#",
-    "^^": "##",
-    "_": "b",
-    "__": "bb",
-    "=": "=",
-}
 
 _RE_SIMPLE_METER = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 _RE_COMPOUND_METER = re.compile(r"^\s*\(?\s*(\d+(?:\s*\+\s*\d+)+)\s*\)?\s*/\s*(\d+)\s*$")
-_RE_KEY_HEAD = re.compile(r"^\s*([A-G](?:#|b)?)\s*([A-Za-z]+)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +125,29 @@ class Measure:
                 total += ev.duration
         return total
 
+    def to_abc(self) -> str:
+        """Render this measure's resolved events as space-separated ABC tokens."""
+        tokens: list[str] = []
+        for ev in self.events:
+            if isinstance(ev, ResolvedNote):
+                tie = "-" if ev.tied else ""
+                tokens.append(
+                    f"{ev.note.to_abc(key=self.key, unit_duration=self.unit_duration)}{tie}"
+                )
+            elif isinstance(ev, ResolvedChord):
+                inner = "".join(
+                    note.to_abc(key=self.key, unit_duration=self.unit_duration) for note in ev.notes
+                )
+                tie = "-" if ev.tied else ""
+                tokens.append(f"[{inner}]{tie}")
+            elif isinstance(ev, ResolvedRest):
+                if ev.multi_measure_count is not None:
+                    dur_s = str(ev.multi_measure_count) if ev.multi_measure_count != 1 else ""
+                else:
+                    dur_s = _format_duration_fraction(ev.duration / self.unit_duration)
+                tokens.append(f"{ev.kind}{dur_s}")
+        return " ".join(tokens)
+
 
 # === Meter, unit-duration, and key field parsers ===
 
@@ -171,7 +194,8 @@ def default_unit_duration(meter: Fraction | None) -> Fraction:
     return Fraction(1, 8)
 
 
-def _parse_unit_duration(raw: str) -> Fraction:
+def parse_unit_duration(raw: str) -> Fraction:
+    """Parse an ABC ``L:`` unit note length (e.g. ``'1/8'``, ``'1/16'``, ``'1'``) to a :class:`Fraction`."""
     s = raw.strip()
     m = _RE_SIMPLE_METER.match(s)
     if m is not None:
@@ -184,55 +208,70 @@ def _parse_unit_duration(raw: str) -> Fraction:
     raise ValueError(f"invalid unit note length: {raw!r}")
 
 
-# Key-spec keywords that follow tonic/mode in ABC v2.1 (clef=..., middle=..., etc.)
-_KEY_MODIFIER_WORDS = frozenset(
-    {
-        "clef",
-        "middle",
-        "m",
-        "transpose",
-        "t",
-        "octave",
-        "stafflines",
-        "exp",
-        "none",
-        "bass",
-        "treble",
-        "alto",
-        "tenor",
-    }
+# ABC v2.1 §4.6 key-field modifier keywords (e.g. `K:G clef=treble-8 octave=-1`, `K:G treble2-8`).
+_KEY_KV_MODIFIERS = frozenset({"clef", "middle", "m", "transpose", "t", "octave", "stafflines"})
+_RE_BARE_CLEF = re.compile(
+    r"^(?:treble|alto|tenor|bass|perc|none)[1-5]?(?:[+-](?:8|15))?$",
+    re.IGNORECASE,
 )
 
 
-def parse_key_field(raw: str) -> Key:
+def parse_key(raw: str) -> Key:
     """Parse an ABC ``K:`` field value into a :class:`~pyabc2.key.Key`.
 
-    Handles ``K:none``, ``K:HP``/``K:Hp`` (Highland bagpipe, 2 sharps), and strips
-    trailing ABC key modifiers like ``clef=treble`` or ``octave=-1`` before delegating
-    to :class:`pyabc2.key.Key`.
+    Handles empty ``K:`` / ``K:none`` (no key signature -> C major), ``K:HP``/``K:Hp``
+    (Highland bagpipe, 2 sharps), and strips ABC v2.1 §4.6 key modifiers
+    (``clef=...``, bare clefs like ``treble-8`` or ``bass3``, ``exp``, and trailing
+    accidental overrides like ``^g``) before delegating to :class:`~pyabc2.key.Key`.
+    Raises :class:`ValueError` for modifier-only specs like ``clef=bass`` that do not
+    specify a key tonic (preserving the active key on inline ``[K:clef=bass]``).
     """
     s = raw.strip()
-    if not s or s.lower() == "none":
+    if not s:
         return Key("C")
-    first_tok = s.split()[0]
-    if first_tok in ("HP", "Hp"):
+
+    tokens = s.split()
+    if tokens[0].lower() == "none":
+        return Key("C")
+    if tokens[0] in ("HP", "Hp"):
         # Highland bagpipe signature has F# and C# (same key signature as D major).
         return Key("D")
 
-    # Strip key=value parameters (e.g. `G clef=treble`) before parsing tonic+mode.
-    parts = [tok for tok in s.split() if "=" not in tok]
-    cleaned = " ".join(parts)
-    m = _RE_KEY_HEAD.match(cleaned)
-    if m is None:
-        raise ValueError(f"invalid ABC key specification: {raw!r}")
+    kept: list[str] = []
+    for idx, tok in enumerate(tokens):
+        if "=" in tok and tok.split("=", 1)[0].lower() in _KEY_KV_MODIFIERS:
+            continue
+        if tok.lower() == "exp" or _RE_BARE_CLEF.match(tok) is not None:
+            break
+        if idx > 0 and tok[0] in "^_=":
+            break
+        kept.append(tok)
+    if not kept:
+        raise ValueError(f"no key tonic in ABC key specification: {raw!r}")
+    return Key(" ".join(kept))
 
-    tonic = m.group(1)
-    mode = m.group(2)
-    # Guard against `K:G treble` where a clef keyword has no `=` sign.
-    if mode is not None and mode.lower() in _KEY_MODIFIER_WORDS and mode != "m":
-        mode = None
-    spec = f"{tonic}{mode}" if mode else tonic
-    return Key(spec)
+
+def parse_note(
+    abc: str,
+    *,
+    key: Key = _DEFAULT_KEY,
+    octave_base: int = _DEFAULT_OCTAVE_BASE,
+    unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+) -> Note:
+    """Parse a single ABC note string (e.g. ``'^f2'``, ``'_B,3/2'``) into a :class:`~pyabc2.note.Note`."""
+    from .tokens import BASIC_NOTE, ABCParseError, _parse_with
+
+    try:
+        node = _parse_with(BASIC_NOTE, abc, NoteNode)
+    except ABCParseError as exc:
+        raise ValueError(f"invalid ABC note specification: {abc!r}") from exc
+    return _resolve_note(
+        node,
+        key=key,
+        bar_accidentals={},
+        octave_base=octave_base,
+        duration=unit_duration * _duration_multiplier(node.duration),
+    )
 
 
 # === Pitch & rhythm helpers ===
@@ -251,7 +290,7 @@ def _resolve_note(
     pitch_key = (nat, octave)
 
     if node.accidental is not None:
-        acc_ascii = _ABC_ACC_TO_ASCII[node.accidental]
+        acc_ascii = "".join(_ACCIDENTAL_ABC_TO_ASCII[c] for c in node.accidental)
         bar_accidentals[pitch_key] = acc_ascii
         dvalue = acc_ascii.count("#") - acc_ascii.count("b")
         class_name: str | None = nat + acc_ascii
@@ -274,6 +313,19 @@ def _resolve_note(
 
 def _duration_multiplier(spec: DurationSpec | None) -> Fraction:
     return spec.to_fraction() if spec is not None else Fraction(1)
+
+
+def _format_duration_fraction(frac: Fraction) -> str:
+    if frac == 1:
+        return ""
+    num, den = frac.numerator, frac.denominator
+    if den == 1:
+        return str(num)
+    if num == 1 and den == 2:
+        return "/"
+    if num == 1:
+        return f"/{den}"
+    return f"{num}/{den}"
 
 
 def _broken_rhythm_factors(symbol: str) -> tuple[Fraction, Fraction]:
@@ -331,7 +383,7 @@ def extract_measures(
     octave_base: int = _DEFAULT_OCTAVE_BASE,
 ) -> list[Measure]:
     """Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`s."""
-    active_key = key if isinstance(key, Key) else parse_key_field(key)
+    active_key = key if isinstance(key, Key) else parse_key(key)
 
     if isinstance(meter, str):
         active_meter, is_compound = _parse_meter_info(meter)
@@ -343,7 +395,7 @@ def extract_measures(
         active_unit = default_unit_duration(active_meter)
         unit_explicit = False
     elif isinstance(unit_duration, str):
-        active_unit = _parse_unit_duration(unit_duration)
+        active_unit = parse_unit_duration(unit_duration)
         unit_explicit = True
     else:
         active_unit = unit_duration
@@ -410,7 +462,7 @@ def extract_measures(
         nonlocal pending_broken, tuplet_remaining, tuplet_scale
         if field_key == "K":
             try:
-                active_key = parse_key_field(field_value)
+                active_key = parse_key(field_value)
             except ValueError:
                 pass  # shortcut: malformed in-body K: ignored here; validate.py can report it
         elif field_key == "M":
@@ -422,7 +474,7 @@ def extract_measures(
                 pass
         elif field_key == "L":
             try:
-                active_unit = _parse_unit_duration(field_value)
+                active_unit = parse_unit_duration(field_value)
                 unit_explicit = True
             except ValueError:
                 pass

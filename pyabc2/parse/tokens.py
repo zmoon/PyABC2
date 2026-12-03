@@ -137,9 +137,11 @@ def _regex_token(
     pattern: str,
     name: str,
     action: Callable[[str, int, pp.ParseResults], object],
-) -> pp.ParserElement:
+) -> pp.Regex:
     """Create a strictly adjacency-aware ``pp.Regex`` token with a parse action."""
-    return pp.Regex(pattern).leave_whitespace().set_name(name).set_parse_action(action)
+    tok = pp.Regex(pattern)
+    tok.leave_whitespace().set_name(name).set_parse_action(action)
+    return tok
 
 
 def _span_token(
@@ -161,7 +163,7 @@ def _span_token(
 _POS_INT_PAT = r"[1-9]\d*"
 _ACCIDENTAL_PAT = r"(?:\^\^|\^|__|_|=)"
 _NOTE_LETTER_PAT = r"[a-gA-G]"
-_OCTAVE_PAT = r"(?:'+|,+)"
+_OCTAVE_PAT = r"[,']+"
 _DURATION_PAT = (
     rf"(?:{_POS_INT_PAT}/{_POS_INT_PAT}|/{_POS_INT_PAT}|{_POS_INT_PAT}/+|{_POS_INT_PAT}|/+)"
 )

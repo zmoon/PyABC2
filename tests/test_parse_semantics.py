@@ -6,9 +6,7 @@ from fractions import Fraction
 
 import pytest
 
-pytest.importorskip("pyparsing")
-
-from pyabc2 import Key, Tune
+from pyabc2 import Key, Note, Tune
 from pyabc2.parse import (
     ResolvedChord,
     ResolvedNote,
@@ -18,10 +16,12 @@ from pyabc2.parse import (
     extract_measures_from_tune,
     iter_notes,
     parse_body,
-    parse_key_field,
+    parse_key,
     parse_meter,
+    parse_note,
     parse_part_order,
     parse_tune,
+    parse_unit_duration,
     play_measures,
     play_tune,
     tokenize_lyric_line,
@@ -63,19 +63,74 @@ def test_default_unit_duration() -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
+        ("1/8", Fraction(1, 8)),
+        ("1/16", Fraction(1, 16)),
+        (" 1 / 4 ", Fraction(1, 4)),
+        ("1", Fraction(1)),
+        ("2", Fraction(2)),
+    ],
+)
+def test_parse_unit_duration(raw: str, expected: Fraction) -> None:
+    assert parse_unit_duration(raw) == expected
+
+
+@pytest.mark.parametrize("bad_raw", ["", "0", "0/4", "1/0", "-1/8", "1/8/2", "eighth"])
+def test_parse_unit_duration_invalid(bad_raw: str) -> None:
+    with pytest.raises(ValueError, match="invalid unit note length"):
+        parse_unit_duration(bad_raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
         ("G", Key("G")),
         ("Ador", Key("Ador")),
         ("G clef=treble", Key("G")),
         ("Dmaj clef=treble octave=-1", Key("D")),
         ("G treble", Key("G")),
+        ("G treble-8", Key("G")),
+        ("G bass+8", Key("G")),
+        ("G treble2-8", Key("G")),
+        ("D bass3", Key("D")),
+        ("D ^g", Key("D")),
+        ("D exp ^f ^c", Key("D")),
         ("HP", Key("D")),
         ("Hp", Key("D")),
         ("none", Key("C")),
+        ("none clef=bass", Key("C")),
         ("", Key("C")),
     ],
 )
-def test_parse_key_field(raw: str, expected: Key) -> None:
-    assert parse_key_field(raw) == expected
+def test_parse_key(raw: str, expected: Key) -> None:
+    assert parse_key(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["clef=bass", "octave=-1", "treble", "bass-8"])
+def test_parse_key_modifier_only_raises(raw: str) -> None:
+    with pytest.raises(ValueError, match="no key tonic"):
+        parse_key(raw)
+
+
+def test_inline_clef_only_preserves_active_key() -> None:
+    body = parse_body("F | [K:clef=bass] F | [K:treble-8] F |")
+    measures = extract_measures(body, key="D", meter="4/4", unit_duration="1/8")
+    assert [m.key for m in measures] == [Key("D"), Key("D"), Key("D")]
+    names = [ev.note.name for m in measures for ev in m.events if isinstance(ev, ResolvedNote)]
+    assert names == ["F#4", "F#4", "F#4"]
+
+
+def test_parse_note() -> None:
+    assert parse_note("^f2") == Note.from_abc("^f2")
+    assert parse_note("F", key=Key("D"), unit_duration=Fraction(1, 16)) == Note(54, Fraction(1, 16))
+    with pytest.raises(ValueError, match="invalid ABC note specification"):
+        parse_note("C0")
+
+
+def test_measure_to_abc() -> None:
+    body = parse_body("F2- [DF]- z/ | Z2 |")
+    measures = extract_measures(body, key="D", meter="4/4", unit_duration="1/8")
+    assert measures[0].to_abc() == "F2- [DF]- z/"
+    assert measures[1].to_abc() == "Z2"
 
 
 # === Measures, bar-scoped accidentals, rhythm resolution ===

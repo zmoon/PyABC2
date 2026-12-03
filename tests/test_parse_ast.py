@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pyparsing")
-
 from pyabc2.parse import (
     ABCParseError,
     BacktickNode,

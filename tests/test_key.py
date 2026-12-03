@@ -50,6 +50,22 @@ def test_default_key():
     assert k.tonic.name == "C"
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("none", Key("C")),
+        ("HP", Key("D")),
+        ("Hp", Key("D")),
+        ("G clef=treble", Key("G")),
+        ("Dmaj clef=treble octave=-1", Key("D")),
+        ("G treble", Key("G")),
+        ("Ador bass", Key("Ador")),
+    ],
+)
+def test_key_from_abc(raw, expected):
+    assert Key.from_abc(raw) == expected
+
+
 def test_arg_mix_fails():
     with pytest.raises(ValueError, match="pass either just `name` or both `tonic` and `mode`"):
         Key(name="C", tonic="D")
@@ -64,13 +80,13 @@ def test_tonic_mode_both_needed():
 
 def test_parse_key_invalid_base_fails():
     with pytest.raises(ValueError, match="Invalid key specification"):
-        Key.parse_key("X")
+        Key("X")
 
 
 def test_parse_key_invalid_mode_fails():
     with pytest.raises(ValueError, match="Unrecognized mode specification"):
         with pytest.warns(UserWarning, match="extra info"):
-            Key.parse_key("Bad mode + extras warning")
+            Key("Bad mode + extras warning")
 
 
 def test_sharp_key_sig():

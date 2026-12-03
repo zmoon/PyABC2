@@ -4,8 +4,6 @@ PEG parser for ABC v2.1 notation (built on pyparsing, emitting a parser-independ
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from .ast import (
     BacktickNode,
     BarLineNode,
@@ -62,8 +60,10 @@ from .measures import (
     default_unit_duration,
     extract_measures,
     extract_measures_from_tune,
-    parse_key_field,
+    parse_key,
     parse_meter,
+    parse_note,
+    parse_unit_duration,
 )
 from .parser import parse_body, parse_header, parse_tune, render_railroad_diagram
 from .playback import iter_notes, parse_part_order, play_measures, play_tune
@@ -77,18 +77,6 @@ from .validate import (
     validate_measures,
     validate_tune,
 )
-
-if TYPE_CHECKING:
-    from ..tune import HeaderInfo, Tune
-
-
-def __getattr__(name: str) -> object:
-    if name in ("Tune", "HeaderInfo"):
-        from .. import tune
-
-        return getattr(tune, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
 
 __all__ = (
     "ABCParseError",
@@ -110,7 +98,6 @@ __all__ = (
     "FILE_HEADER_FIELD_KEYS",
     "FormatConfig",
     "GraceNotesNode",
-    "HeaderInfo",
     "HeaderLine",
     "INFO_FIELDS",
     "InfoField",
@@ -135,7 +122,6 @@ __all__ = (
     "TUNE_HEADER_FIELD_KEYS",
     "TUNE_INLINE_FIELD_KEYS",
     "TextEdit",
-    "Tune",
     "TuneBody",
     "TuneDocument",
     "TuneHeader",
@@ -157,10 +143,12 @@ __all__ = (
     "parse_basic_body",
     "parse_body",
     "parse_header",
-    "parse_key_field",
+    "parse_key",
     "parse_meter",
+    "parse_note",
     "parse_part_order",
     "parse_tune",
+    "parse_unit_duration",
     "play_measures",
     "play_tune",
     "render_railroad_diagram",

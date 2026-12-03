@@ -6,8 +6,8 @@
 
 * Replace the legacy regex parser in `pyabc2/parse.py` with a full PEG parser subpackage
   ({mod}`pyabc2.parse`) built on `pyparsing ~=3.3` (now a required core dependency).
-* Move {class}`~pyabc2.Tune` into its own module ({mod}`pyabc2.tune`, still re-exported at
-  top-level `pyabc2.Tune` and `pyabc2.parse.Tune`).
+* Move {class}`~pyabc2.Tune` into its own module ({mod}`pyabc2.tune`, re-exported at
+  top-level `pyabc2.Tune` and no longer on `pyabc2.parse`).
 * {class}`~pyabc2.Tune` now parses only the ABC header eagerly and parses the music body lazily
   via {meth}`~pyabc2.Tune.parse` (or on first access to {attr}`~pyabc2.Tune.doc`,
   {attr}`~pyabc2.Tune.measures`, {meth}`~pyabc2.Tune.play`, {meth}`~pyabc2.Tune.iter_notes`,
@@ -22,8 +22,16 @@
 * {class}`~pyabc2.Tune` now accurately honors `L:` unit note lengths (and ABC v2.1 meter-based
   defaults), bar-scoped accidentals, broken rhythms, general `(p:q:r` tuplets, chords, and 3+
   variant endings.
+* Remove `pyabc2.note.RE_NOTE` (use {meth}`~pyabc2.Note.from_abc`, {func}`pyabc2.parse.parse_note`,
+  or `pyabc2.parse.tokens.BASIC_NOTE.re`).
+* Make `Key.parse_key` a private module-level helper (`pyabc2.key._parse_key`); use
+  `Key(name)` or {meth}`~pyabc2.Key.from_abc` / `pyabc2.parse.parse_key` instead.
 
 ### New features
+
+* Add {meth}`~pyabc2.Key.from_abc` (and `pyabc2.parse.parse_key`, `parse_note`,
+  `parse_unit_duration`) for ABC-specific `K:` / note / `L:` parsing while keeping
+  {class}`~pyabc2.Key` focused on music theory.
 
 * Parser-independent ABC v2.1 AST (`pyabc2.parse.ast`), layered pedagogical + full PEG grammars
   (`basic.py`, `parser.py`), and optional railroad diagram rendering (`render_railroad_diagram`).

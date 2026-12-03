@@ -4,8 +4,6 @@ Tests for pyabc2.parse formatting, reflow, linting, and span-based autofixes.
 
 import pytest
 
-pytest.importorskip("pyparsing")
-
 from pyabc2.parse import (
     FormatConfig,
     Span,

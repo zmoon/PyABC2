@@ -3,8 +3,7 @@ import warnings
 
 import pytest
 
-from pyabc2 import Key
-from pyabc2.parse import Tune
+from pyabc2 import Key, Tune
 from pyabc2.sources import (
     bill_black,
     bill_black_tunefolders,
