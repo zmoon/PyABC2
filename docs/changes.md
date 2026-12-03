@@ -3,6 +3,7 @@
 ## v0.1.6 (unreleased)
 
 * Update Eskin CCE San Diego ({pull}`118`)
+* Update Bill Black tunefolders ({pull}`119`)
 
 ## v0.1.5 (2026-11-03)
 
