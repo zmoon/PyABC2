@@ -19,14 +19,7 @@ from fractions import Fraction
 from typing import Literal, TypeAlias
 
 from ..key import Key
-from ..note import (
-    _ACCIDENTAL_ABC_TO_ASCII,
-    _DEFAULT_KEY,
-    _DEFAULT_OCTAVE_BASE,
-    _DEFAULT_UNIT_DURATION,
-    Note,
-    _octave_from_abc_parts,
-)
+from ..note import Note
 from ..pitch import ACCIDENTAL_DVALUES, pitch_class_value
 from .ast import (
     BarLineNode,
@@ -254,20 +247,21 @@ def parse_key(raw: str) -> Key:
 def parse_note(
     abc: str,
     *,
-    key: Key = _DEFAULT_KEY,
-    octave_base: int = _DEFAULT_OCTAVE_BASE,
-    unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+    key: Key | str = "C",
+    octave_base: int = 4,
+    unit_duration: Fraction = Fraction(1, 8),
 ) -> Note:
     """Parse a single ABC note string (e.g. ``'^f2'``, ``'_B,3/2'``) into a :class:`~pyabc2.note.Note`."""
     from .tokens import BASIC_NOTE, ABCParseError, _parse_with
 
+    active_key = key if isinstance(key, Key) else parse_key(key)
     try:
         node = _parse_with(BASIC_NOTE, abc, NoteNode)
     except ABCParseError as exc:
         raise ValueError(f"invalid ABC note specification: {abc!r}") from exc
     return _resolve_note(
         node,
-        key=key,
+        key=active_key,
         bar_accidentals={},
         octave_base=octave_base,
         duration=unit_duration * _duration_multiplier(node.duration),
@@ -275,6 +269,19 @@ def parse_note(
 
 
 # === Pitch & rhythm helpers ===
+
+_ACCIDENTAL_ABC_TO_ASCII: dict[str, str] = {"^": "#", "_": "b", "=": "="}
+
+
+def _octave_from_abc_parts(note: str, oct: str | None = None, *, base: int = 4) -> int:
+    """Return absolute octave from ABC note letter case and ``,``/``'`` marks."""
+    doctave_from_case = 0 if note.isupper() else 1
+    if oct is not None:
+        doctave_plus = oct.count("'")
+        doctave_minus = oct.count(",")
+    else:
+        doctave_plus = doctave_minus = 0
+    return base + doctave_from_case + doctave_plus - doctave_minus
 
 
 def _resolve_note(
@@ -380,7 +387,7 @@ def extract_measures(
     key: Key | str = "C",
     meter: Fraction | str | None = None,
     unit_duration: Fraction | str | None = None,
-    octave_base: int = _DEFAULT_OCTAVE_BASE,
+    octave_base: int = 4,
 ) -> list[Measure]:
     """Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`s."""
     active_key = key if isinstance(key, Key) else parse_key(key)
@@ -636,7 +643,7 @@ def extract_measures(
 def extract_measures_from_tune(
     doc: TuneDocument,
     *,
-    octave_base: int = _DEFAULT_OCTAVE_BASE,
+    octave_base: int = 4,
 ) -> list[Measure]:
     """Extract resolved :class:`Measure`s from a full :class:`TuneDocument`, reading header ``K:``/``M:``/``L:``."""
     key_raw = "C"

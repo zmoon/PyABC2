@@ -13,7 +13,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from ..note import _octave_from_abc_parts
 from ..pitch import pitch_class_value
 from .ast import (
     BacktickNode,
@@ -47,7 +46,7 @@ from .ast import (
     VariantEndingNode,
     VoiceOverlayNode,
 )
-from .measures import _format_duration_fraction
+from .measures import _format_duration_fraction, _octave_from_abc_parts
 from .validate import _line_has_aligned_lyrics
 
 __all__ = (

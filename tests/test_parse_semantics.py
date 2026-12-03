@@ -122,6 +122,7 @@ def test_inline_clef_only_preserves_active_key() -> None:
 def test_parse_note() -> None:
     assert parse_note("^f2") == Note.from_abc("^f2")
     assert parse_note("F", key=Key("D"), unit_duration=Fraction(1, 16)) == Note(54, Fraction(1, 16))
+    assert parse_note("F", key="D") == Note.from_abc("^F")
     with pytest.raises(ValueError, match="invalid ABC note specification"):
         parse_note("C0")
 

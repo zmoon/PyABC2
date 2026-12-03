@@ -8,7 +8,6 @@ from .key import Key
 from .pitch import Pitch
 
 _ACCIDENTAL_ASCII_TO_ABC = {"#": "^", "b": "_", "=": "="}
-_ACCIDENTAL_ABC_TO_ASCII = {v: k for k, v in _ACCIDENTAL_ASCII_TO_ABC.items()}
 
 _DURATION_FRAC_TO_HTML = {
     Fraction("1"): "&#119133;",
@@ -20,24 +19,6 @@ _DURATION_FRAC_TO_HTML = {
     Fraction("1/64"): "&#119139;",
     Fraction("1/128"): "&#119140;",
 }
-
-
-def _octave_from_abc_parts(note: str, oct: str | None = None, *, base: int = 4):
-    """
-    Parameters
-    ----------
-    base
-        The octave number of the uppercase notes with no `,` or `'` (C, D, E, F, ...).
-    """
-    doctave_from_case = 0 if note.isupper() else 1
-    if oct is not None:
-        doctave_plus = oct.count("'")
-        doctave_minus = oct.count(",")
-    else:
-        doctave_plus = doctave_minus = 0
-
-    return base + doctave_from_case + doctave_plus - doctave_minus
-
 
 _DEFAULT_OCTAVE_BASE = 4
 _DEFAULT_KEY = Key("Cmaj")
