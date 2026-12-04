@@ -8,7 +8,6 @@ played order and extracts monophonic :class:`~pyabc2.note.Note` melody streams.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from fractions import Fraction
 from typing import Literal, assert_never
 
 from ..note import Note
@@ -18,6 +17,7 @@ from .measures import (
     ResolvedChord,
     ResolvedNote,
     ResolvedRest,
+    _pick_chord_item,
     extract_measures_from_tune,
 )
 
@@ -302,23 +302,12 @@ def _select_chord_note(
     chord: ResolvedChord,
     strategy: Literal["first", "top", "bottom", "error"],
 ) -> Note:
-    # TODO: consider a "closest" chord strategy using neighboring non-chord pitches
-    if strategy == "first":
-        return chord.notes[0]
-    if strategy == "top":
-        return max(chord.notes, key=lambda n: n.value)
-    if strategy == "bottom":
-        return min(chord.notes, key=lambda n: n.value)
     if strategy == "error":
         raise ValueError("chords are not allowed when chord_strategy='error'")
-    assert_never(strategy)
-
-
-def _extend_note_duration(note: Note, extra: Fraction) -> Note:
-    extended = Note(note.value, note.duration + extra)
-    extended._class_name = note._class_name
-    extended._octave = note._octave
-    return extended
+    chosen = _pick_chord_item(chord.notes, strategy, lambda n: n.value)
+    # ABC v2.1 §4.11: chord rhythmic duration comes from its first note (`chord.duration`),
+    # so shorthand chords like `[D2d]` keep duration 2 even when picking the top note `d`.
+    return chosen.with_duration(chord.duration)
 
 
 def iter_notes(
@@ -366,7 +355,7 @@ def iter_notes(
                             pending_tied = False
                     case "extend":
                         if pending is not None:
-                            pending = _extend_note_duration(pending, ev.duration)
+                            pending = pending.with_duration(pending.duration + ev.duration)
                             pending_tied = False
                     case _:
                         assert_never(rest_strategy)
@@ -380,7 +369,7 @@ def iter_notes(
                 assert_never(ev)
 
             if pending is not None and merge_ties and pending_tied and pending.value == curr.value:
-                pending = _extend_note_duration(pending, curr.duration)
+                pending = pending.with_duration(pending.duration + curr.duration)
                 pending_tied = is_tied
                 if not is_tied and rest_strategy != "extend":
                     yield pending

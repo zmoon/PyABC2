@@ -377,6 +377,15 @@ def test_iter_notes_merge_ties_and_chord_strategies() -> None:
     with pytest.raises(ValueError, match="invalid chord_strategy"):
         list(iter_notes([], chord_strategy="bogus"))  # type: ignore[arg-type]
 
+    # Shorthand chord `[D2d]` keeps the chord's duration (2/8) even when picking top note `d`
+    shorthand_measures = extract_measures(
+        parse_body("[D2d] | [D2d]2 |"), key="D", meter="4/4", unit_duration="1/8"
+    )
+    assert [(n.name, n.duration) for n in iter_notes(shorthand_measures, chord_strategy="top")] == [
+        ("D5", Fraction(2, 8)),
+        ("D5", Fraction(4, 8)),
+    ]
+
 
 def test_iter_notes_rest_strategies() -> None:
     # Leading rest, consecutive rests, tied-note + rest, rest breaking a tie, and multi-measure rest

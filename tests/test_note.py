@@ -282,6 +282,16 @@ def test_note_from_abc_key():
     assert Note.from_abc("F", key=Key("D")) == Note.from_abc("^F")
 
 
+def test_note_with_duration():
+    n = Note.from_abc("_B,2")
+    n2 = n.with_duration(Fraction(1, 2))
+    assert n2 is not n
+    assert n2.value == n.value
+    assert n2.name == "Bb3"
+    assert n2.duration == Fraction(1, 2)
+    assert n.duration == Fraction(1, 4)
+
+
 def test_note_to_from_abc_consistency():
     n = Note(49, duration=Fraction("1/4"))
     assert Note.from_abc(n.to_abc()) == n

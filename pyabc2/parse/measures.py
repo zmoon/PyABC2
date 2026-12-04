@@ -14,9 +14,10 @@ Converts a :class:`~pyabc2.parse.ast.TuneBody` or
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import Literal, TypeAlias, assert_never
+from typing import Literal, TypeAlias, TypeVar, assert_never
 
 from ..key import Key
 from ..note import Note
@@ -273,6 +274,22 @@ def parse_note(
 # === Pitch & rhythm helpers ===
 
 _ACCIDENTAL_ABC_TO_ASCII: dict[str, str] = {"^": "#", "_": "b", "=": "="}
+_T = TypeVar("_T")
+
+
+def _pick_chord_item(
+    items: Sequence[_T],
+    strategy: Literal["first", "top", "bottom"],
+    pitch_key: Callable[[_T], int],
+) -> _T:
+    # TODO: consider a "closest" chord strategy using neighboring non-chord pitches
+    if strategy == "first":
+        return items[0]
+    if strategy == "top":
+        return max(items, key=pitch_key)
+    if strategy == "bottom":
+        return min(items, key=pitch_key)
+    assert_never(strategy)
 
 
 def _octave_from_abc_parts(note: str, oct: str | None = None, *, base: int = 4) -> int:
@@ -365,20 +382,15 @@ def _tuplet_ratio_and_count(node: TupletNode, *, is_compound: bool) -> tuple[Fra
 
 def _scale_event(ev: ResolvedEvent, factor: Fraction) -> ResolvedEvent:
     if isinstance(ev, ResolvedNote):
-        scaled = Note(ev.note.value, ev.note.duration * factor)
-        scaled._class_name = ev.note._class_name
-        scaled._octave = ev.note._octave
-        return replace(ev, note=scaled)
+        return replace(ev, note=ev.note.with_duration(ev.note.duration * factor))
     if isinstance(ev, ResolvedRest):
         return replace(ev, duration=ev.duration * factor)
     if isinstance(ev, ResolvedChord):
-        scaled_notes = []
-        for n in ev.notes:
-            sn = Note(n.value, n.duration * factor)
-            sn._class_name = n._class_name
-            sn._octave = n._octave
-            scaled_notes.append(sn)
-        return replace(ev, notes=tuple(scaled_notes), duration=ev.duration * factor)
+        return replace(
+            ev,
+            notes=tuple(n.with_duration(n.duration * factor) for n in ev.notes),
+            duration=ev.duration * factor,
+        )
     assert_never(ev)
 
 

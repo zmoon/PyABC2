@@ -46,7 +46,7 @@ from .ast import (
     VariantEndingNode,
     VoiceOverlayNode,
 )
-from .measures import _format_duration_fraction, _octave_from_abc_parts
+from .measures import _format_duration_fraction, _octave_from_abc_parts, _pick_chord_item
 from .validate import _line_has_aligned_lyrics
 
 __all__ = (
@@ -125,12 +125,7 @@ def _format_decoration(node: DecorationNode) -> str:
 def _format_chord(node: ChordNode, cfg: FormatConfig) -> str:
     if cfg.flatten_chords != "keep":
         notes = node.notes
-        if cfg.flatten_chords == "first":
-            chosen = notes[0]
-        elif cfg.flatten_chords == "top":
-            chosen = max(notes, key=_note_pitch_key)
-        else:
-            chosen = min(notes, key=_note_pitch_key)
+        chosen = _pick_chord_item(notes, cfg.flatten_chords, _note_pitch_key)
 
         # ABC v2.1 §4.11: chord rhythmic duration is that of its first note times chord suffix.
         base_dur = notes[0].duration
