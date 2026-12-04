@@ -8,7 +8,8 @@ played order and extracts monophonic :class:`~pyabc2.note.Note` melody streams.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from typing import Literal
+from fractions import Fraction
+from typing import Literal, assert_never
 
 from ..note import Note
 from .ast import TuneDocument
@@ -310,52 +311,90 @@ def _select_chord_note(
         return min(chord.notes, key=lambda n: n.value)
     if strategy == "error":
         raise ValueError("chords are not allowed when chord_strategy='error'")
-    raise ValueError(f"invalid chord_strategy: {strategy!r}")
+    assert_never(strategy)
+
+
+def _extend_note_duration(note: Note, extra: Fraction) -> Note:
+    extended = Note(note.value, note.duration + extra)
+    extended._class_name = note._class_name
+    extended._octave = note._octave
+    return extended
 
 
 def iter_notes(
     measures: Sequence[Measure],
     *,
-    merge_ties: bool = False,
+    merge_ties: bool = True,
     chord_strategy: Literal["first", "top", "bottom", "error"] = "top",
+    rest_strategy: Literal["skip", "extend", "error"] = "skip",
 ) -> Iterator[Note]:
-    """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from played measures."""
+    """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from played measures.
+
+    Parameters
+    ----------
+    measures
+        Sequence of resolved :class:`~pyabc2.parse.measures.Measure` objects (typically from
+        :func:`play_measures` or :func:`play_tune`).
+    merge_ties
+        If ``True`` (default), merge tied notes of the same pitch into a single sounding note.
+    chord_strategy
+        How to reduce simultaneous chords: ``'top'`` (default), ``'first'``, ``'bottom'``,
+        or ``'error'``.
+    rest_strategy
+        How to handle rests: ``'skip'`` (default, drop rests), ``'extend'`` (absorb each rest's
+        duration into the preceding note; leading rests with no preceding note are dropped),
+        or ``'error'``.
+    """
+    if chord_strategy not in ("first", "top", "bottom", "error"):
+        raise ValueError(f"invalid chord_strategy: {chord_strategy!r}")
+    if rest_strategy not in ("skip", "extend", "error"):
+        raise ValueError(f"invalid rest_strategy: {rest_strategy!r}")
+
     pending: Note | None = None
+    pending_tied = False
 
     for m in measures:
         for ev in m.events:
             if isinstance(ev, ResolvedRest):
-                if pending is not None:
-                    yield pending
-                    pending = None
+                match rest_strategy:
+                    case "error":
+                        raise ValueError("rests are not allowed when rest_strategy='error'")
+                    case "skip":
+                        if pending is not None:
+                            yield pending
+                            pending = None
+                            pending_tied = False
+                    case "extend":
+                        if pending is not None:
+                            pending = _extend_note_duration(pending, ev.duration)
+                            pending_tied = False
+                    case _:
+                        assert_never(rest_strategy)
                 continue
 
             if isinstance(ev, ResolvedNote):
                 curr, is_tied = ev.note, ev.tied
-            else:
-                assert isinstance(ev, ResolvedChord)
+            elif isinstance(ev, ResolvedChord):
                 curr, is_tied = _select_chord_note(ev, chord_strategy), ev.tied
+            else:
+                assert_never(ev)
 
-            if not merge_ties:
-                yield curr
+            if pending is not None and merge_ties and pending_tied and pending.value == curr.value:
+                pending = _extend_note_duration(pending, curr.duration)
+                pending_tied = is_tied
+                if not is_tied and rest_strategy != "extend":
+                    yield pending
+                    pending = None
                 continue
 
             if pending is not None:
-                if pending.value == curr.value:
-                    merged = Note(pending.value, pending.duration + curr.duration)
-                    merged._class_name = pending._class_name
-                    merged._octave = pending._octave
-                    if is_tied:
-                        pending = merged
-                    else:
-                        yield merged
-                        pending = None
-                    continue
                 yield pending
                 pending = None
+                pending_tied = False
 
-            if is_tied:
+            if (merge_ties and is_tied) or rest_strategy == "extend":
                 pending = curr
+                pending_tied = is_tied
             else:
                 yield curr
 

@@ -170,6 +170,9 @@ class Tune:
         :class:`~pyabc2.parse.tokens.ABCParseError`.
     chord_strategy
         Default note selection strategy for simultaneous chords in :meth:`iter_notes`.
+    rest_strategy
+        Default rest handling strategy in :meth:`iter_notes`: ``'skip'`` (default),
+        ``'extend'``, or ``'error'``.
 
     Examples
     --------
@@ -192,6 +195,7 @@ class Tune:
         *,
         strict: bool = False,
         chord_strategy: Literal["first", "top", "bottom", "error"] = "top",
+        rest_strategy: Literal["skip", "extend", "error"] = "skip",
     ) -> None:
         self.abc: str = abc
         """Original ABC string."""
@@ -201,6 +205,7 @@ class Tune:
 
         self._default_strict = strict
         self._chord_strategy: Literal["first", "top", "bottom", "error"] = chord_strategy
+        self._rest_strategy: Literal["skip", "extend", "error"] = rest_strategy
         self._doc: TuneDocument | None = None
         self._parsed_strict: bool | None = None
         self._measures: list[Measure] | None = None
@@ -326,15 +331,18 @@ class Tune:
     def iter_notes(
         self,
         *,
-        merge_ties: bool = False,
+        merge_ties: bool = True,
         chord_strategy: Literal["first", "top", "bottom", "error"] | None = None,
+        rest_strategy: Literal["skip", "extend", "error"] | None = None,
     ) -> Iterator[Note]:
         """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from :meth:`play`."""
-        strategy = self._chord_strategy if chord_strategy is None else chord_strategy
+        c_strategy = self._chord_strategy if chord_strategy is None else chord_strategy
+        r_strategy = self._rest_strategy if rest_strategy is None else rest_strategy
         return iter_notes(
             self.play(),
             merge_ties=merge_ties,
-            chord_strategy=strategy,
+            chord_strategy=c_strategy,
+            rest_strategy=r_strategy,
         )
 
     def print_measures(
