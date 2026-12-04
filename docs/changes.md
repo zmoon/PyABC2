@@ -21,13 +21,18 @@
 * {attr}`~pyabc2.Tune.header` is now a {class}`~pyabc2.HeaderInfo` mapping supporting lookup by
   either field name (e.g. `tune.header["key"]`) or ABC letter (`tune.header["K"]` / `tune.header["K:"]`),
   plus `get_all()` for repeated fields instead of numbered `"tune title 2"` keys.
-* {class}`~pyabc2.Tune` now accurately honors `L:` unit note lengths (and ABC v2.1 meter-based
-  defaults), bar-scoped accidentals, broken rhythms, general `(p:q:r` tuplets, chords, and 3+
-  variant endings.
 * Remove `pyabc2.note.RE_NOTE` (use {meth}`~pyabc2.Note.from_abc`, {func}`pyabc2.parse.parse_note`,
   or `pyabc2.parse.tokens.BASIC_NOTE.re`).
 * Make `Key.parse_key` a private module-level helper (`pyabc2.key._parse_key`); use
   `Key(name)` or {meth}`~pyabc2.Key.from_abc` / `pyabc2.parse.parse_key` instead.
+
+### Improvements & fixes
+
+* {class}`~pyabc2.Tune` now accurately honors `L:` unit note lengths (and ABC v2.1 meter-based
+  defaults), bar-scoped accidentals, broken rhythms, general `(p:q:r` tuplets, chords, tied notes
+  (merged into a single sounding note by default in {meth}`~pyabc2.Tune.iter_notes`; pass
+  `merge_ties=False` for individual notated notes), and 3+ variant endings.
+* All Norbeck archive tunes (including chords) now load cleanly without expected failures.
 
 ### New features
 
@@ -36,12 +41,11 @@
   {class}`~pyabc2.Key` focused on music theory.
 * Parser-independent ABC v2.1 AST (`pyabc2.parse.ast`), layered pedagogical + full PEG grammars
   (`basic.py`, `parser.py`), and optional railroad diagram rendering (`render_railroad_diagram`).
-* Measure resolution (`extract_measures`), playback (`play_measures`, `iter_notes` with optional
-  `merge_ties` and `chord_strategy`), and validation (`validate_tune`: measure durations with
-  pickup rules, `w:` lyric alignment, structural AST checks).
+* Measure resolution (`extract_measures`), playback (`play_measures`, `iter_notes` with
+  `merge_ties=True` by default plus `chord_strategy` and `rest_strategy`), and validation
+  (`validate_tune`: measure durations with pickup rules, `w:` lyric alignment, structural AST checks).
 * AST formatter/reflow (`format_tune`, `FormatConfig`) and Ruff-like data-driven linter with
   surgical span-based autofixes (`lint_tune`, `fix_abc`).
-* All Norbeck archive tunes (including chords) now load cleanly without expected failures.
 
 ## v0.1.5 (2026-11-03)
 

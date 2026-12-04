@@ -359,19 +359,78 @@ def test_iter_notes_merge_ties_and_chord_strategies() -> None:
         Fraction(2, 8),
     ]
 
-    merged = list(iter_notes(measures, merge_ties=True))
+    # Default merge_ties=True merges tied notes into a single sounding note
+    merged = list(iter_notes(measures))
     assert len(merged) == 2
     assert merged[0].class_name == "G" and merged[0].duration == Fraction(5, 8)
     assert merged[1].name == "G5"  # chord_strategy="top" default
 
-    first_notes = list(iter_notes(measures, merge_ties=True, chord_strategy="first"))
+    first_notes = list(iter_notes(measures, chord_strategy="first"))
     assert first_notes[1].name == "C4"
 
-    bot_notes = list(iter_notes(measures, merge_ties=True, chord_strategy="bottom"))
+    bot_notes = list(iter_notes(measures, chord_strategy="bottom"))
     assert bot_notes[1].name == "C4"
 
     with pytest.raises(ValueError, match="chords are not allowed"):
         list(iter_notes(measures, chord_strategy="error"))
+
+    with pytest.raises(ValueError, match="invalid chord_strategy"):
+        list(iter_notes([], chord_strategy="bogus"))  # type: ignore[arg-type]
+
+
+def test_iter_notes_rest_strategies() -> None:
+    # Leading rest, consecutive rests, tied-note + rest, rest breaking a tie, and multi-measure rest
+    body = parse_body("z2 C2- | C2 z2 | z2 D2- | z2 D2 | E2 Z2 | F2 |")
+    measures = extract_measures(body, key="C", meter="4/4", unit_duration="1/8")
+
+    # Default rest_strategy="skip" drops rests (and breaks ties across rests)
+    skipped = list(iter_notes(measures))
+    assert [(n.class_name, n.duration) for n in skipped] == [
+        ("C", Fraction(4, 8)),
+        ("D", Fraction(2, 8)),
+        ("D", Fraction(2, 8)),
+        ("E", Fraction(2, 8)),
+        ("F", Fraction(2, 8)),
+    ]
+
+    # rest_strategy="extend" drops leading rests, absorbs subsequent/multi-measure rests,
+    # and still breaks an open tie across a rest
+    extended = list(iter_notes(measures, rest_strategy="extend"))
+    assert [(n.class_name, n.duration) for n in extended] == [
+        ("C", Fraction(8, 8)),  # C2- C2 (4/8) + z2 + z2 (4/8)
+        ("D", Fraction(4, 8)),  # D2- (2/8) + z2 (2/8); tie broken by rest
+        ("D", Fraction(2, 8)),
+        ("E", Fraction(18, 8)),  # E2 (2/8) + Z2 (2 * 4/4 = 16/8)
+        ("F", Fraction(2, 8)),
+    ]
+
+    # rest_strategy="extend" composed with merge_ties=False
+    ext_unmerged = list(iter_notes(measures, merge_ties=False, rest_strategy="extend"))
+    assert [(n.class_name, n.duration) for n in ext_unmerged] == [
+        ("C", Fraction(2, 8)),
+        ("C", Fraction(6, 8)),  # second C2 absorbs z2 + z2
+        ("D", Fraction(4, 8)),
+        ("D", Fraction(2, 8)),
+        ("E", Fraction(18, 8)),
+        ("F", Fraction(2, 8)),
+    ]
+
+    with pytest.raises(ValueError, match="rests are not allowed"):
+        list(iter_notes(measures, rest_strategy="error"))
+
+    with pytest.raises(ValueError, match="invalid rest_strategy"):
+        list(iter_notes([], rest_strategy="bogus"))  # type: ignore[arg-type]
+
+    # Tune.__init__ default rest_strategy and per-call override
+    t = Tune("T:R\nM:4/4\nL:1/8\nK:C\nC2 z2 | D2 |\n", rest_strategy="extend")
+    assert [(n.class_name, n.duration) for n in t.iter_notes()] == [
+        ("C", Fraction(4, 8)),
+        ("D", Fraction(2, 8)),
+    ]
+    assert [(n.class_name, n.duration) for n in t.iter_notes(rest_strategy="skip")] == [
+        ("C", Fraction(2, 8)),
+        ("D", Fraction(2, 8)),
+    ]
 
 
 # === Validation: measures, w: lyrics, AST ===
