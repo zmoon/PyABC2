@@ -197,6 +197,10 @@ class Note(Pitch):
 
         return note
 
+    def with_duration(self, duration: Fraction) -> "Note":
+        """Return a copy of this note with a new duration, preserving pitch spelling."""
+        return type(self).from_pitch(self, duration=duration)
+
     def to_pitch(self) -> Pitch:
         """Convert to pitch, preserving the class name."""
         p = Pitch(self.value)
