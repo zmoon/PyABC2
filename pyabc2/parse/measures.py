@@ -405,7 +405,7 @@ def extract_measures(
     unit_duration: Fraction | str | None = None,
     octave_base: int = 4,
 ) -> list[Measure]:
-    """Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`s."""
+    r"""Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`\ s."""
     active_key = key if isinstance(key, Key) else parse_key(key)
 
     if isinstance(meter, str):
@@ -661,7 +661,7 @@ def extract_measures_from_tune(
     *,
     octave_base: int = 4,
 ) -> list[Measure]:
-    """Extract resolved :class:`Measure`s from a full :class:`TuneDocument`, reading header ``K:``/``M:``/``L:``."""
+    r"""Extract resolved :class:`Measure`\ s from a full :class:`TuneDocument`, reading header ``K:``/``M:``/``L:``."""
     key_raw = "C"
     meter_raw: str | None = None
     unit_raw: str | None = None

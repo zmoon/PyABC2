@@ -35,94 +35,42 @@ Because PEG ordered choice (`|`) commits to the first matching branch, the gramm
 
 High-level lazy tune wrapping (`Tune`, `HeaderInfo`) lives in [`pyabc2/tune.py`](../tune.py).
 
-## Goals
+## Supported ABC v2.1 features
 
-Supporting the most common features of the [ABC v2.1 spec](https://abcnotation.com/wiki/abc:standard:v2.1/) that are used for representing the melodies of traditional Celtic and Celtic-adjacent dance music (Irish, Scottish, English, Swedish, etc.).
+Targets the [ABC v2.1 spec](https://abcnotation.com/wiki/abc:standard:v2.1/) subset used for melodies of traditional Celtic and Celtic-adjacent dance music (Irish, Scottish, English, Swedish, etc.):
 
-Basic ABC features that we need include:
+* **Notes & rests:** pitches, accidentals (`^`, `^^`, `_`, `__`, `=`), octaves (`,`, `'`), shorthand durations (`2`, `/`, `//`, `/3`, `3/`, `3/2`), visible/invisible/multi-measure rests (`z`, `x`, `Z`, `X`), and spacers (`y`)
+* **Rhythm & articulation:** broken rhythms (`>`, `<`, `>>`, `<<`, `>>>`, `<<<`), general `(p:q:r` tuplets (including compound `6/8`/`9/8`/`12/8` defaults), ties (`-`, merged by default in `iter_notes`), nested/dotted slurs (`()`, `.()`), grace notes (`{g}`, `{/g}`), and backticks (`` ` ``)
+* **Decorations & chords:** shorthand (`~`, `.`, `H`, `L`, `M`, `O`, `P`, `S`, `T`, `u`, `v`, plus abcjs `J` slide-up), delimited (`!deco!`, `+deco+`), `U:` user-defined decorations, chord symbols (`"G"`), and simultaneous chords (`[CEG]`, `[D2d]2`)
+* **Structure & repeats:** all ABC v2.1 bar lines and repeat signs (including `::` and `::|` / `|::` triple repeats), short/bracketed/range/quoted variant endings (`|1`, `:|2`, `[1-3`, `[1,3`, `["Last"`), header `P:` playing order (`P:ABABCDCD`, `P:(AB)2C`) + in-body `P:` labels, and separate header/body parsing
+* **Context & metadata:** line and inline `K:` (including `none`, `HP`/`Hp`, clefs/modifiers), `M:` (`C`, `C|`, `(2+3)/8`, `none`), and `L:` changes, bar-scoped accidentals, `w:`/`W:` lyrics, `%`/`%%` comments, and `+:` field continuations
+* **Tooling:** tolerant `strict=False` unparsed-token tracking, measure duration & lyric validation, opinionated + lossless AST formatting/reflow (`FormatConfig`), Ruff-like linting with surgical span-based autofixes, and `render_railroad_diagram()`
 
-* notes and rests
-* [bar lines and repeat signs](https://abcnotation.com/wiki/abc:standard:v2.1/#repeat_bar_symbols), including `|1 ` and `:|2 ` endings
+## Next steps
 
-Many tunes can be represented with just these features.
-Additional features include:
+* **Playback & melody:** `chord_strategy="closest"` (pick chord note nearest neighboring melody pitches), opt-in D.S./D.C./Coda/Fine jump unfolding, and an optional `iter_melody()` / `Rest` stream if explicit silence gaps are needed alongside `iter_notes()`
+* **Measures:** musical `Measure.number` (pickup = 0, 1-based full bars) alongside 0-based `Measure.index`, plus part-based measure numbering/selection (e.g. `A-M6`, `B-M2`, using explicit `P:` labels, repeat/double-bar sections, or tune-type + measure-count heuristics when written without section bars)
+* **Formatter:** meter-aware beam grouping (`B A G` ↔ `BAG`) and backtick insertion/stripping
+* **Linter:** heuristic detection of missing repeat signs (e.g. `|1 ... :|2` without opening `|:`) and optional autofix for missing required header fields (`X:`, `T:`, `K:`)
+* **CLI:** command-line entry point (`pyabc2 lint` / `pyabc2 format` / `pyabc2 check`)
+* **Performance:** optional faster parser backend (e.g. Rust/PyO3) targeting the same `pyabc2.parse.ast` dataclasses if full-corpus throughput ever needs a boost
 
-* `~` [decoration](https://abcnotation.com/wiki/abc:standard:v2.1/#decorations) preceding note for indicating rolls
-* [chord notation](https://abcnotation.com/wiki/abc:standard:v2.1/#chords_and_unisons) (e.g. `[Dd]` for indicating a double stop)
-* [triplet notation](https://abcnotation.com/wiki/abc:standard:v2.1/#duplets_triplets_quadruplets_etc) (e.g. `(3BAG`) for indicating triplets
-* endings
-* [ties and slurs](https://abcnotation.com/wiki/abc:standard:v2.1/#ties_and_slurs) (`-` following a note ties to the next note, which may be in the following measure; `()` groups, which can be nested, indicate slurs)
-* [shorthand duration notation](https://abcnotation.com/wiki/abc:standard:v2.1/#note_lengths) (e.g. `/` = `/2`; `//` = `/4`)
-* [broken rhythm](https://abcnotation.com/wiki/abc:standard:v2.1#broken_rhythm) shorthand (`<` or `>` in between two notes)
-* [chord symbols](https://abcnotation.com/wiki/abc:standard:v2.1/#chord_symbols) (e.g. `"G"BAG` for indicating a G chord that plays with the `B`)
-* key (`K`) and/or meter (`M`) changes [within the tune body](https://abcnotation.com/wiki/abc:standard:v2.1/#use_of_fields_within_the_tune_body) (though on The Session a tune has one primary key/meter, this info is needed for extracting the correct melody and for correctly validating measure durations; can be [inline within `[]`](https://abcnotation.com/wiki/abc:standard:v2.1/#inline_field_definition) or on own line)
-* [grace notes](https://abcnotation.com/wiki/abc:standard:v2.1/#grace_notes), often used to indicate piping ornaments
-* in-body [part](https://abcnotation.com/wiki/abc:standard:v2.1/#pparts) labels (e.g. `P:A`), which can be combined with usage in header (e.g. `P:ABABCDCD`) to change the playing order
-* D.S., D.C., Coda repeat structures
-* shorthand repeat notation (`::` = `:| ... |:`, `::|` repeat 2x)
-* [variant endings](https://abcnotation.com/wiki/abc:standard:v2.1/#variant_endings) (e.g. `[1-3 <notes> :|`)
+## Out of scope
 
-The [header](https://abcnotation.com/wiki/abc:standard:v2.1/#tune_header_definition) can be parsed separately from the body. The Session stores the body ABC separately (metadata needed for selected header fields stored separately).
+**Not planned:**
+* Full ABC spec compliance or lossless conversion to MusicXML/MIDI
+* Engraving/layout semantics (`%%` stylesheet directives, `I:linebreak` layout rules) — `%%` directives are captured as `CommentNode(is_pseudo=True)` for round-tripping
+* Performance-rendering semantics for dynamics (`!p!`, `!f!`) or tempo (`Q:`) — parsed as decorations / info fields
+* Microtonal accidentals
 
-Some things we'd like to be able **to do with the parser**:
+**Not currently targeted (parsed into the AST, could revisit later):**
+* Multiple voices (`V:` lines, `[V:...]` inline fields, and `&` voice overlays are captured and flagged with `info` diagnostics; overlays are ignored in single-voice playback)
+* `K:` pitch transposition modifiers (`transpose=`, `octave=`, `clef=treble-8` — stripped during key resolution rather than shifting sounding pitch)
 
-* "Play through" the tune (according to repeats, endings, etc.), extracting the full melody
-* Extract measures of notes/rests, validate measure durations
-* Track what we are _not_ parsing in the input, so that we can log/warn about it
-* Create linter and formatter tools for ABC files
-* [Generate railroad diagram](https://pyparsing-docs.readthedocs.io/en/latest/HowToUsePyparsing.html#generating-railroad-diagrams)
+## Reference: ABC construct order
 
-### Linter/formatter ideas
+Per [ABC v2.1 §4.18 (Order of ABC constructs)](https://abcnotation.com/wiki/abc:standard:v2.1/#order_of_abc_constructs):
 
-* Normalizing whitespace usage (configure whether to include space around bar lines or not, space between key and value in header lines, etc.)
-* Normalizing note groupings ("beams"; e.g. `B A G` vs `BAG`)
-* Putting in repeat signs where they appear to be missing (or just warn)
-* Identify/fix incorrect triplet notation (e.g. `3BAG`, `(3BAG)`)
-* Remove EOL `\` continuations (optionally)
-* Replace `!` (deprecated [symbol for line-break](https://abcnotation.com/wiki/abc:standard:v2.1/#line-breaking_dialects) though recognized by abcjs) with the new `$ ` or real newline (`\n`), or input `I:linebreak` directive
-* Optionally remove grace notes, decorations, chords, etc. to focus on the melody
-* Optional back ticks between beam elements, to "increase legibility"
-* Optionally check for or add the required `X:` (reference number), `T:` (title), `K:` (key) fields to the header (though abcjs has defaults for all of these)
-  > For processing as an abc tune, the parsing code is notionally assumed to add empty `X:`, `T:` and `K:` fields, if these are missing. However, since the processing generally takes place internally within a software package, these need not be added in actuality.
-* Checking for info fields that override a previous, which ones are allowed to be specified multiple times (like `T:`), etc.
-
-## Not goals
-
-Supporting the entire ABC spec is not a goal.
-For example, we don't aim to support transforming into MusicXML or MIDI while preserving all information.
-
-At this time, not aiming to support:
-
-* multiple voices (`V:` lines, `[V:...]` inline fields, and `&` voice overlays are parsed into AST nodes and flagged with `info` diagnostics; overlay voices are ignored in single-voice playback/validation)
-* dynamics markings (semantics; `!p!`, `!f!`, etc. are parsed as delimited decorations)
-* tempo markings (`Q:` is parsed as an info field node)
-* microtonal accidentals
-* `%%` stylesheet directive semantics (captured as `CommentNode(is_pseudo=True)`)
-
-Note: `%` comments, `w:`/`W:` lyrics, and `(p:q:r` tuplets are captured in the AST.
-
-## misc.
-
-Note information [parse order](https://abcnotation.com/wiki/abc:standard:v2.1/#order_of_abc_constructs):
-
-> The order of abc constructs for a note is: _\<grace notes>_, _\<chord symbols>_, _\<annotations>_/_\<decorations>_ (e.g. Irish roll, staccato marker or up/downbow), <accidentals>, <note>, <octave>, <note length>, i.e. `~^c'3` or even `"Gm7"v.=G,2`.
+> The order of abc constructs for a note is: _\<grace notes>_, _\<chord symbols>_, _\<annotations>_/_\<decorations>_ (e.g. Irish roll, staccato marker or up/downbow), _\<accidentals>_, _\<note>_, _\<octave>_, _\<note length>_, i.e. `~^c'3` or even `"Gm7"v.=G,2`.
 >
-> Each tie symbol, -, should come immediately after a note group but may be followed by a space, i.e. =G,2- . Open and close chord delimiters, [ and ], should enclose entire note sequences (except for chord symbols), e.g.
-> ```
-> "C"[CEGc]|
-> |"Gm7"[.=G,^c']
-> ```
-> and open and close slur symbols, (), should do likewise, i.e.
-> ```
-> "Gm7"(v.=G,2~^c'2)
-> ```
-
-Useful new features of pyparsing v3:
-
-* [supports](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_0_0.html#support-for-left-recursive-parsers) left-recursive and packrat techniques
-* PEP-8--compatible (snake case) [names](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_0_0.html#pep-8-naming)
-* [making railroad diagrams](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_0_0.html#railroad-diagramming)
-* type annotations
-* improved warning/debug message control (`.set_debug()`, `enable_diag()`, `enable_all_warnings()`, `ParseException.explain()` instance method, etc.)
-* `Tag` ParserElement for inserting metadata ([v3.1](https://pyparsing-docs.readthedocs.io/en/latest/whats_new_in_3_1.html#new-features))
-* AI best-practices included (v3.3): `pyparsing.show_best_practices()`, `python -m pyparsing.ai.show_best_practices`, or on the web [here](https://raw.githubusercontent.com/pyparsing/pyparsing/refs/heads/master/pyparsing/ai/best_practices.md)
+> Each tie symbol, `-`, should come immediately after a note group but may be followed by a space, i.e. `=G,2- `. Open and close chord delimiters, `[` and `]`, should enclose entire note sequences (except for chord symbols), e.g. `"C"[CEGc]|`, `|"Gm7"[.=G,^c']`, and open and close slur symbols, `()`, should do likewise, e.g. `"Gm7"(v.=G,2~^c'2)`.
