@@ -2,14 +2,13 @@
 
 ## v0.2.0 (unreleased)
 
-* Update min Python to 3.11
+* Set min Python to 3.11
 
 ### Breaking changes
 
 * Replace the legacy regex parser in `pyabc2/parse.py` with a full PEG parser subpackage
   ({mod}`pyabc2.parse`) built on `pyparsing ~=3.3` (now a required core dependency).
-* Move {class}`~pyabc2.Tune` into its own module ({mod}`pyabc2.tune`, re-exported at
-  top-level `pyabc2.Tune` and no longer on `pyabc2.parse`).
+* Move {class}`~pyabc2.Tune` into its own module (but still available at top level).
 * {class}`~pyabc2.Tune` now parses only the ABC header eagerly and parses the music body lazily
   via {meth}`~pyabc2.Tune.parse` (or on first access to {attr}`~pyabc2.Tune.doc`,
   {attr}`~pyabc2.Tune.measures`, {meth}`~pyabc2.Tune.play`, {meth}`~pyabc2.Tune.iter_notes`,
