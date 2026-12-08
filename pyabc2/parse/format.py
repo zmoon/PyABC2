@@ -429,21 +429,13 @@ def _split_items_into_bars(items: Sequence[BodyItem]) -> list[list[BodyItem]]:
 
 
 def _chunk_closes_section(chunk: Sequence[BodyItem]) -> bool:
-    for it in reversed(chunk):
-        if isinstance(it, BarLineNode):
-            return it.symbol in _SECTION_CLOSE_BARS
-        if not isinstance(it, BeamBreakNode):
-            return False
-    return False
+    last = next((it for it in reversed(chunk) if not isinstance(it, BeamBreakNode)), None)
+    return isinstance(last, BarLineNode) and last.symbol in _SECTION_CLOSE_BARS
 
 
 def _chunk_starts_with_ending(chunk: Sequence[BodyItem]) -> bool:
-    for it in chunk:
-        if isinstance(it, VariantEndingNode):
-            return True
-        if not isinstance(it, BeamBreakNode):
-            return False
-    return False
+    first = next((it for it in chunk if not isinstance(it, BeamBreakNode)), None)
+    return isinstance(first, VariantEndingNode)
 
 
 def _reflow_music_items(items: Sequence[BodyItem], cfg: FormatConfig) -> list[str]:

@@ -300,6 +300,11 @@ def test_format_all_node_types_comments_and_reflow_edges() -> None:
     assert "A2 | B2 C2 |" in reflowed
     assert reflowed.endswith("F2")
 
+    # Bar-spacing normalization around variant endings (`| [1` -> `|[1`, `|[1A` -> `|[1 A`)
+    # and continuation before a comment line
+    assert format_body(parse_body("| [1A2 |")) == "|[1 A2 |"
+    assert format_body(parse_body("A2 \\\n% c\nB2 |\n")) == "A2 \\\n% c\nB2 |"
+
 
 def test_fix_abc_full_tune_and_lint_body_edges() -> None:
     # Default full-tune mode (`is_body_only=False`)
@@ -308,9 +313,19 @@ def test_fix_abc_full_tune_and_lint_body_edges() -> None:
     assert fixed == "X:1\nT:Test\nK:G\nG2|[M:4/4] A2|[L:1/8] B2 |\n"
 
     # In-body `U:` declaration silences informal decoration; in-body `P:` resets open tuplet;
-    # invalid mid-line `M:`/`L:` are not misclassified as unbracketed inline fields
-    body = parse_body("U:R=!roll!\n(3AB\nP:B\nR G2|M:0/4 A2|L:0/8 B2|L: C2 |\n", strict=False)
+    # invalid mid-line `M:`/`L:` and non-M/L `:...` are not flagged as unbracketed inline fields
+    body = parse_body(
+        "U:R=!roll!\n(3AB\nP:B\nR G2|M:0/4 A2|L:0/8 B2|L: C2|T:4/4 D2 |\n", strict=False
+    )
     codes = [f.code for f in lint_body(body)]
     assert "informal-decoration" not in codes
     assert "cross-bar-tuplet" not in codes
     assert "midline-unbracketed-field" not in codes
+
+    # Stray multi-letter UnparsedNode, consecutive NBSP / fullwidth tildes, and mixed unparsed chars
+    assert any(f.code == "stray-prose" for f in lint_body(parse_body("G2 éé |", strict=False)))
+    mixed_fixed, mixed_findings = fix_abc("G2\xa0\xa0A2〜〜B2\xa0@C2 |", is_body_only=True)
+    mixed_codes = [f.code for f in mixed_findings]
+    assert "non-ascii-whitespace" in mixed_codes
+    assert "fullwidth-tilde" in mixed_codes
+    assert mixed_fixed == "G2  A2~~B2 @C2 |"

@@ -2,6 +2,7 @@
 Tests for the PEG ABC parser in pyabc2.parse.
 """
 
+import sys
 from fractions import Fraction
 from pathlib import Path
 
@@ -638,7 +639,7 @@ def test_escaped_percent_in_fields_and_lyrics() -> None:
     assert w_line.comment is not None and w_line.comment.text == " lyric comment"
 
 
-def test_render_railroad_diagram(tmp_path: Path) -> None:
+def test_render_railroad_diagram(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("railroad")
 
     basic_out = render_railroad_diagram(tmp_path / "basic.html", grammar="basic")
@@ -648,3 +649,13 @@ def test_render_railroad_diagram(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="unknown rule"):
         render_railroad_diagram(tmp_path / "bad.html", grammar="basic", rule="bogus")
+
+    monkeypatch.setitem(sys.modules, "railroad", None)
+    with pytest.raises(ImportError, match="railroad-diagrams"):
+        render_railroad_diagram(tmp_path / "missing.html")
+
+
+def test_duration_spec_empty_and_header_comments() -> None:
+    assert DurationSpec(None, 0, None, "").to_fraction() == Fraction(1)
+    hdr = parse_header("% lead\nX:1 % eol\nK:C\n")
+    assert [c.text for c in hdr.comments] == [" lead", " eol"]
