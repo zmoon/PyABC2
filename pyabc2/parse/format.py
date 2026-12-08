@@ -212,7 +212,7 @@ def _format_inline_field(node: InlineFieldNode, cfg: FormatConfig) -> str:
     return f"[{node.key}:{spacing}{node.value}]"
 
 
-def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
+def _format_item(item: BodyItem, cfg: FormatConfig) -> str:
     match item:
         case NoteNode():
             return _format_note(item)
@@ -227,18 +227,12 @@ def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
         case ChordNode():
             return _format_chord(item, cfg)
         case GraceNotesNode():
-            if cfg.strip_grace_notes:
-                return None
             slash = "/" if item.acciaccatura else ""
             inner = "".join(_format_note(n) for n in item.notes)
             return "{" + slash + inner + "}"
         case DecorationNode():
-            if cfg.strip_decorations:
-                return None
             return _format_decoration(item)
         case ChordSymbolNode():
-            if cfg.strip_chord_symbols:
-                return None
             escaped = item.text.replace('"', '\\"')
             return f'"{escaped}"'
         case SlurStartNode():
@@ -263,8 +257,8 @@ def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
                     return "$"
                 case "newline":
                     return "\n"
-                case "strip":
-                    return None
+                case "strip":  # pragma: no cover — filtered in _normalize_items_spacing
+                    return ""
                 case _:
                     assert_never(cfg.inline_line_break)
         case VoiceOverlayNode():
@@ -371,11 +365,9 @@ def _render_music_items(
             pieces.append(f"[{it.raw}")
             first_non_ws = False
             continue
-        text = _format_item(it, cfg)
-        if text is not None:
-            pieces.append(text)
-            if not isinstance(it, BeamBreakNode):
-                first_non_ws = False
+        pieces.append(_format_item(it, cfg))
+        if not isinstance(it, BeamBreakNode):
+            first_non_ws = False
     raw_line = "".join(pieces)
 
     # Split if `inline_line_break == "newline"` produced embedded newlines; drop empty parts
