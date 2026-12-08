@@ -51,6 +51,7 @@ examples/widget.ipynb
 :hidden:
 
 api.rst
+grammar.md
 changes.md
 dev.md
 GitHub <https://github.com/zmoon/PyABC2>

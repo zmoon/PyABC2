@@ -142,6 +142,7 @@ ABC parser
 
 The :mod:`pyabc2.parse` subpackage provides the PEG parser, AST, measure resolution,
 playback unfolding, validation, formatting, and linting tools backing :class:`~pyabc2.Tune`.
+See :doc:`grammar` for interactive railroad diagrams of the parser grammars.
 
 Parsing
 -------
