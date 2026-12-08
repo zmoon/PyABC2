@@ -182,6 +182,11 @@ def _unfold_repeats(measures: Sequence[Measure], *, max_passes: int = 16) -> lis
                 in_ending = True
             else:
                 i = _skip_ending_block(measures, i, sec_end)
+                if i >= sec_end:
+                    section_start = i
+                    pass_num = 1
+                    in_ending = False
+                    section_passes = 0
                 continue
 
         played.append(m)
@@ -190,8 +195,18 @@ def _unfold_repeats(measures: Sequence[Measure], *, max_passes: int = 16) -> lis
         if trail in _RIGHT_REPEAT_BARS:
             sec_end = _section_end_index(measures, section_start)
             if in_ending:
-                should_repeat = section_passes + 1 < max_passes and _has_ending_for_pass(
+                has_next_ending = _has_ending_for_pass(
                     measures, section_start, sec_end, pass_num + 1
+                )
+                # A single ending block closed by `:|` (e.g. `|: A |1 B :| C ||` or
+                # `|: A |1,2 B :| C ||`) still repeats once past its last pass so the
+                # final pass skips the ending block and continues into the following bar.
+                ending_count = sum(
+                    1 for j in range(section_start, sec_end) if _is_ending_start(measures[j])
+                )
+                max_num = _section_max_numeric_ending(measures, section_start, sec_end)
+                should_repeat = section_passes + 1 < max_passes and (
+                    has_next_ending or (ending_count == 1 and pass_num <= max_num)
                 )
             else:
                 lead_start = _bar_symbol(measures[section_start], side="leading")

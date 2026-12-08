@@ -604,3 +604,48 @@ def test_validate_ast_slurs_decorations_multivoice_and_unparsed() -> None:
     tol_body = parse_body("G2BG @@@ A2cA |", strict=False)
     diags_tol = validate_body(tol_body, key="G", meter="4/4", unit_duration="1/8")
     assert any(d.code == "unparsed-syntax" for d in diags_tol)
+
+    # In-body `U:` declaration, unmatched closing slur `)`, and inline `[V:2]`
+    extra = parse_body("U:R=!roll!\n[V:2] RG2) |\n")
+    extra_codes = [d.code for d in validate_body(extra, key="G", meter="2/8", unit_duration="1/8")]
+    assert "undeclared-decoration" not in extra_codes
+    assert "unmatched-slur-end" in extra_codes
+    assert "multivoice-unsupported" in extra_codes
+
+
+def test_meter_measure_and_playback_edge_cases() -> None:
+    # Invalid tuple/zero meters
+    for bad in ("0/4", "(2+0)/8"):
+        with pytest.raises(ValueError):
+            parse_meter(bad)
+    with pytest.raises(ValueError):
+        Meter((2, 0), 8)
+    with pytest.raises(ValueError):
+        Meter((), 8)
+
+    # Measure.__str__ with quoted ending label & in-body M:/L:/P: context transitions
+    body = parse_body('["1st" G2 |\nM:2/4\nG2 |\nM:bad\nL:bad\nA2\nP:B\nB2 |\n')
+    ms = extract_measures(body, key="C", meter="4/4")
+    assert str(ms[0]) == '["1st" G2 |'
+    assert ms[1].unit_duration == Fraction(1, 16)  # auto-updated from M:2/4 when L: not explicit
+    assert ms[2].part is None and ms[3].part == "B"
+
+    # Empty playback, part order separators, quoted ending playback, and ending skips
+    assert play_measures([]) == []
+    assert parse_part_order("A.B-C") == ["A", "B", "C"]
+    quoted = extract_measures(parse_body('|: A2 |1 B2 :|["Last" C2 ||'), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(quoted))] == ["A", "B", "A", "C"]
+    single_end = extract_measures(parse_body("|: A2 |1 B2 :| C2 ||"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(single_end))] == ["A", "B", "A", "C"]
+    single_multi = extract_measures(parse_body("|: A2 |1,2 B2 :| C2 ||"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(single_multi))] == list("ABABAC")
+    both_repeat = extract_measures(parse_body("|: A2 |1 B2 :|2 C2 :|"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(both_repeat))] == list("ABAC")
+    multi_end = extract_measures(parse_body("|: A2 |1 B2 | C2 :|2 D2 ||"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(multi_end))] == [
+        "A",
+        "B",
+        "C",
+        "A",
+        "D",
+    ]

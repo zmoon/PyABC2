@@ -267,4 +267,50 @@ def test_apply_fixes_skips_overlapping_edits() -> None:
 
     f1 = LintFinding("warning", "a", "first", edits=(TextEdit(Span(1, 4), "XXX"),))
     f2 = LintFinding("warning", "b", "overlap", edits=(TextEdit(Span(2, 5), "YYY"),))
-    assert apply_fixes("abcdef", [f2, f1]) == "aXXXef"
+    f3 = LintFinding("warning", "c", "oob", edits=(TextEdit(Span(0, 99), "Z"),))
+    assert apply_fixes("abcdef", [f2, f1, f3]) == "aXXXef"
+
+
+def test_format_all_node_types_comments_and_reflow_edges() -> None:
+    # Header with blank line & comment; body with rests, slurs, dotted slur, tuplets, backtick,
+    # spacers, inline line break preserve, EOL comment, lyric comment, body comment & info field
+    abc = (
+        "X:1\n\n% header comment\nT:All\nK:G\n"
+        "% body comment\n"
+        "L:1/8\n"
+        "(AB) .(cd) (3efg z2 y y2 A`B ! | % eol\n"
+        "w: la la % lyric comment\n"
+    )
+    doc = parse_tune(abc)
+    formatted = format_tune(doc, FormatConfig(inline_line_break="preserve"))
+    assert "% header comment" in formatted
+    assert "% body comment" in formatted
+    assert "(AB) .(cd) (3efg z2 y y2 A`B ! | % eol" in formatted
+    assert "w: la la % lyric comment" in formatted
+
+    # Tolerant unparsed node preserved by formatter, and header-only / body-only format_tune
+    assert format_body(parse_body("G2 @@@ A2 |", strict=False)) == "G2 @@@ A2 |"
+    assert format_tune(parse_tune("X:1\nT:Hdr Only\nK:G\n")) == "X: 1\nT: Hdr Only\nK: G"
+
+    # Continuation + bars_per_line reflow, plus trailing unbarred notes & variant-ending chunk split
+    reflowed = format_body(
+        parse_body("A2 | B2 \\\nC2 | D2 [1 E2 | F2"),
+        FormatConfig(strip_continuations=True, bars_per_line=2),
+    )
+    assert "A2 | B2 C2 |" in reflowed
+    assert reflowed.endswith("F2")
+
+
+def test_fix_abc_full_tune_and_lint_body_edges() -> None:
+    # Default full-tune mode (`is_body_only=False`)
+    fixed, findings = fix_abc("X:1\nT:Test\nK:G\nG2|M:4/4 A2|L:1/8 B2 |\n")
+    assert any(f.code == "midline-unbracketed-field" for f in findings)
+    assert fixed == "X:1\nT:Test\nK:G\nG2|[M:4/4] A2|[L:1/8] B2 |\n"
+
+    # In-body `U:` declaration silences informal decoration; in-body `P:` resets open tuplet;
+    # invalid mid-line `M:`/`L:` are not misclassified as unbracketed inline fields
+    body = parse_body("U:R=!roll!\n(3AB\nP:B\nR G2|M:0/4 A2|L:0/8 B2|L: C2 |\n", strict=False)
+    codes = [f.code for f in lint_body(body)]
+    assert "informal-decoration" not in codes
+    assert "cross-bar-tuplet" not in codes
+    assert "midline-unbracketed-field" not in codes

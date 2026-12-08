@@ -191,3 +191,38 @@ def test_tune_tolerant_malformed_headers_and_rest_printing(
     for bad_x in ("X:\n", "X:-1\n", "X:abc\n"):
         with pytest.raises(ValueError):
             Tune(f"{bad_x}T:Bad X\nK:G\nG2 |\n", strict=True)
+
+
+def test_tune_edge_cases_and_header_info() -> None:
+    # Body-only and empty ABC strings
+    t_body = Tune("G2 A2 | B2 c2 |\n")
+    assert len(t_body.header) == 0
+    assert t_body.key == Key("C")
+    assert len(t_body.measures) == 2
+
+    t_empty = Tune("")
+    assert t_empty.measures == []
+    assert t_empty.parse(strict=False) is t_empty.parse(strict=False)  # cache hit
+
+    # Header-only without `K:` followed by body lines
+    t_nok = Tune("T:No K\nG2 A2 |\n")
+    assert t_nok.title == "No K"
+    assert len(t_nok.measures) == 1
+
+    # strict=True raises on invalid K:, M:, L:
+    for bad_hdr in ("K:NotAKey\nG |\n", "M:free\nK:G\nG |\n", "L:bad\nK:G\nG |\n"):
+        with pytest.raises(ValueError):
+            Tune(bad_hdr, strict=True)
+
+    # HeaderInfo methods, Tune dunders, and invalid print_measures format
+    t1 = Tune("X:1\nT:A\nK:G\nG |\n")
+    t2 = Tune("X:1\nT:A\nK:G\nG |\n")
+    assert 123 not in t1.header
+    assert t1.header.get_all("Z") == ()
+    assert t1.header.as_dict()["key"] == "G"
+    assert "HeaderInfo(" in repr(t1.header)
+    assert repr(t1) == "Tune(title='A', key=Gmaj, type='?')"
+    assert t1 == t2 and hash(t1) == hash(t2)
+    assert (t1 == "not a tune") is False
+    with pytest.raises(ValueError, match="invalid note format"):
+        t1.print_measures(note_format="SPN")
