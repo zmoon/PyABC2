@@ -605,12 +605,17 @@ def test_validate_ast_slurs_decorations_multivoice_and_unparsed() -> None:
     diags_tol = validate_body(tol_body, key="G", meter="4/4", unit_duration="1/8")
     assert any(d.code == "unparsed-syntax" for d in diags_tol)
 
-    # In-body `U:` declaration, unmatched closing slur `)`, and inline `[V:2]`
-    extra = parse_body("U:R=!roll!\n[V:2] RG2) |\n")
-    extra_codes = [d.code for d in validate_body(extra, key="G", meter="2/8", unit_duration="1/8")]
+    # In-body `U:` declaration, valid closed slur, unmatched closing slur `)`, and inline `[V:2]`
+    extra = parse_body("U:R=!roll!\n[V:2] (RG2) A2) |\n")
+    extra_codes = [d.code for d in validate_body(extra, key="G", meter="4/8", unit_duration="1/8")]
     assert "undeclared-decoration" not in extra_codes
+    assert "unclosed-slur" not in extra_codes
     assert "unmatched-slur-end" in extra_codes
     assert "multivoice-unsupported" in extra_codes
+
+    # Lyrics across `\`-continued music line ending without a trailing bar
+    cont_body = parse_body("G A \\\nB c\nw: one two three four\n")
+    assert validate_lyrics(cont_body) == []
 
 
 def test_meter_measure_and_playback_edge_cases() -> None:
@@ -623,16 +628,42 @@ def test_meter_measure_and_playback_edge_cases() -> None:
     with pytest.raises(ValueError):
         Meter((), 8)
 
-    # Measure.__str__ with quoted ending label & in-body M:/L:/P: context transitions
+    # Measure.__str__ with quoted ending label, rest duration formats, broken rhythm on rest/chord,
+    # unbarred `[1` flushing, and in-body M:/L:/P: context transitions
     body = parse_body('["1st" G2 |\nM:2/4\nG2 |\nM:bad\nL:bad\nA2\nP:B\nB2 |\n')
     ms = extract_measures(body, key="C", meter="4/4")
     assert str(ms[0]) == '["1st" G2 |'
     assert ms[1].unit_duration == Fraction(1, 16)  # auto-updated from M:2/4 when L: not explicit
     assert ms[2].part is None and ms[3].part == "B"
 
-    # Empty playback, part order separators, quoted ending playback, and ending skips
+    m_rests = extract_measures(
+        parse_body("z z/4 z3/2 | z>A [CEG]<A | A2 [1 B2 |"),
+        key="C",
+        meter="4/4",
+        unit_duration="1/8",
+    )
+    assert str(m_rests[0]) == "z z/4 z3/2 |"
+    assert m_rests[0].duration == Fraction(11, 32)
+    assert m_rests[1].duration == Fraction(4, 8)
+    assert len(m_rests) == 4 and m_rests[3].endings == (1,)
+
+    # Empty playback, part order separators/fallback, part boundary without bar, max_passes cap,
+    # quoted ending playback, and ending skips
     assert play_measures([]) == []
     assert parse_part_order("A.B-C") == ["A", "B", "C"]
+    unmatched_parts = extract_measures(parse_body("P:A\nA2 |\nP:B\nB2"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(unmatched_parts, part_order="Z"))] == [
+        "A",
+        "B",
+    ]
+    capped = extract_measures(parse_body("|: A2 |1 B2 :|2 C2 ||"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(capped, max_passes=1))] == ["A", "B"]
+    eof_bar = extract_measures(parse_body("|: A2 |1 B2 :|2 C2 |"), key="C", meter="2/8")
+    assert [n.class_name for n in iter_notes(play_measures(eof_bar))] == list("ABAC")
+    part_after_end = extract_measures(
+        parse_body("P:A\nA2 |1 B2 |\nP:B\nC2 |\n"), key="C", meter="2/8"
+    )
+    assert [n.class_name for n in iter_notes(play_measures(part_after_end))] == list("ABC")
     quoted = extract_measures(parse_body('|: A2 |1 B2 :|["Last" C2 ||'), key="C", meter="2/8")
     assert [n.class_name for n in iter_notes(play_measures(quoted))] == ["A", "B", "A", "C"]
     single_end = extract_measures(parse_body("|: A2 |1 B2 :| C2 ||"), key="C", meter="2/8")

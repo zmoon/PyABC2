@@ -30,7 +30,6 @@ __all__ = (
 
 _LEFT_REPEAT_BARS = frozenset({"|:", "||:", "[|:", "|::", "::", ":|:", ":||:"})
 _RIGHT_REPEAT_BARS = frozenset({":|", ":||", ":|]", "::|", "::", ":|:", ":||:"})
-_SECTION_END_BARS = frozenset({"||", "|]", "[|", ":|", ":||", ":|]", "::|", "::", ":|:", ":||:"})
 
 
 def parse_part_order(spec: str) -> list[str]:
@@ -111,10 +110,8 @@ def _section_max_numeric_ending(measures: Sequence[Measure], start: int, end: in
 def _ending_matches_pass(m: Measure, pass_num: int, max_numeric: int) -> bool:
     if m.endings:
         return pass_num in m.endings
-    if m.ending_label is not None:
-        # Quoted ending (e.g. `["Last time"`) plays on the final pass after numeric endings.
-        return pass_num > max_numeric if max_numeric > 0 else pass_num >= 2
-    return False
+    # Quoted ending (e.g. `["Last time"`) plays on the final pass after numeric endings.
+    return pass_num > max_numeric if max_numeric > 0 else pass_num >= 2
 
 
 def _has_ending_for_pass(
@@ -135,9 +132,6 @@ def _skip_ending_block(measures: Sequence[Measure], idx: int, section_end: int) 
     j = idx + 1
     while j < limit:
         if _is_ending_start(measures[j]):
-            return j
-        prev_trail = _bar_symbol(measures[j - 1], side="trailing")
-        if prev_trail in _SECTION_END_BARS:
             return j
         j += 1
     return limit
