@@ -80,7 +80,7 @@ class Meter:
 
     @property
     def duration(self) -> Fraction:
-        """Total rhythmic duration of one full measure as a :class:`Fraction`."""
+        """Total rhythmic duration of one full measure as a :class:`~fractions.Fraction`."""
         num = sum(self.numerator) if isinstance(self.numerator, tuple) else self.numerator
         return Fraction(num, self.denominator)
 
@@ -294,7 +294,7 @@ def default_unit_duration(meter: Meter | Fraction | None) -> Fraction:
 
 
 def parse_unit_duration(raw: str) -> Fraction:
-    """Parse an ABC ``L:`` unit note length (e.g. ``'1/8'``, ``'1/16'``, ``'1'``) to a :class:`Fraction`."""
+    """Parse an ABC ``L:`` unit note length (e.g. ``'1/8'``, ``'1/16'``, ``'1'``) to a :class:`~fractions.Fraction`."""
     s = raw.strip()
     m = _RE_SIMPLE_METER.match(s)
     if m is not None:

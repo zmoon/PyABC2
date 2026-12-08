@@ -19,11 +19,11 @@
   continues to yield the unfolded melody stream.
 * {attr}`~pyabc2.Tune.header` is now a {class}`~pyabc2.HeaderInfo` mapping supporting lookup by
   either field name (e.g. `tune.header["key"]`) or ABC letter (`tune.header["K"]` / `tune.header["K:"]`),
-  plus `get_all()` for repeated fields instead of numbered `"tune title 2"` keys.
-* Remove `pyabc2.note.RE_NOTE` (use {meth}`~pyabc2.Note.from_abc`, {func}`pyabc2.parse.parse_note`,
+  plus {meth}`~pyabc2.HeaderInfo.get_all` for repeated fields instead of numbered `"tune title 2"` keys.
+* Remove `pyabc2.note.RE_NOTE` (use {meth}`pyabc2.Note.from_abc`, {func}`pyabc2.parse.parse_note`,
   or `pyabc2.parse.tokens.BASIC_NOTE.re`).
-* Make `Key.parse_key` a private module-level helper (`pyabc2.key._parse_key`); use
-  `Key(name)` or {meth}`~pyabc2.Key.from_abc` / `pyabc2.parse.parse_key` instead.
+* Move `Key.parse_key` to a private module-level helper;
+  use `Key(name)` or {meth}`~pyabc2.Key.from_abc` / {func}`pyabc2.parse.parse_key` instead.
 
 ### Improvements & fixes
 
@@ -32,19 +32,26 @@
   (merged into a single sounding note by default in {meth}`~pyabc2.Tune.iter_notes`; pass
   `merge_ties=False` for individual notated notes), and 3+ variant endings.
 * All Norbeck archive tunes (including chords) now load cleanly without expected failures.
+* {meth}`~pyabc2.Note.to_abc` now supports double accidentals (`^^`/`__`) and an optional
+  `bar_accidentals` context of SPN strings or {class}`~pyabc2.Pitch` instances.
 
 ### New features
 
-* Add {meth}`~pyabc2.Key.from_abc` (and `pyabc2.parse.parse_key`, `parse_note`,
-  `parse_unit_duration`) for ABC-specific `K:` / note / `L:` parsing while keeping
+* Add {meth}`~pyabc2.Key.from_abc` (and {func}`pyabc2.parse.parse_key`, {func}`~pyabc2.parse.parse_note`,
+  {func}`~pyabc2.parse.parse_unit_duration`) for ABC-specific `K:` / note / `L:` parsing while keeping
   {class}`~pyabc2.Key` focused on music theory.
-* Parser-independent ABC v2.1 AST (`pyabc2.parse.ast`), layered pedagogical + full PEG grammars
-  (`basic.py`, `parser.py`), and optional railroad diagram rendering (`render_railroad_diagram`).
-* Measure resolution (`extract_measures`), playback (`play_measures`, `iter_notes` with
+* Add {attr}`~pyabc2.Tune.reference_number`, {class}`~pyabc2.parse.Meter` (preserving written
+  numerators/denominators and `C`/`C|` symbols), {attr}`~pyabc2.parse.Measure.notes` and rich
+  Jupyter measure display, and {meth}`~pyabc2.Note.with_duration`.
+* Parser-independent ABC v2.1 AST ({mod}`pyabc2.parse.ast`), layered pedagogical + full PEG grammars,
+  and optional railroad diagram rendering ({func}`~pyabc2.parse.render_railroad_diagram`).
+* Measure resolution ({func}`~pyabc2.parse.extract_measures`), playback
+  ({func}`~pyabc2.parse.play_measures`, {func}`~pyabc2.parse.iter_notes` with
   `merge_ties=True` by default plus `chord_strategy` and `rest_strategy`), and validation
-  (`validate_tune`: measure durations with pickup rules, `w:` lyric alignment, structural AST checks).
-* AST formatter/reflow (`format_tune`, `FormatConfig`) and Ruff-like data-driven linter with
-  surgical span-based autofixes (`lint_tune`, `fix_abc`).
+  ({func}`~pyabc2.parse.validate_tune`: measure durations with pickup rules, `w:` lyric alignment, structural AST checks).
+* AST formatter/reflow ({func}`~pyabc2.parse.format_tune`, {class}`~pyabc2.parse.FormatConfig`)
+  and Ruff-like data-driven linter with surgical span-based autofixes
+  ({func}`~pyabc2.parse.lint_tune`, {func}`~pyabc2.parse.fix_abc`).
 
 ## v0.1.5 (2026-11-03)
 
