@@ -20,6 +20,7 @@ from .parse import (
     InfoFieldNode,
     LintFinding,
     Measure,
+    Meter,
     Span,
     TuneBody,
     TuneDocument,
@@ -223,6 +224,20 @@ class Tune:
         self.header: HeaderInfo = HeaderInfo(self._header_ast)
         """Parsed header metadata (supports lookup by field name or ABC letter)."""
 
+        self.reference_number: int = 1
+        """Reference number from ``X:`` field, falling back to ``1`` if absent, empty, or invalid."""
+
+        x_raw = self.header.get("X")
+        if x_raw is not None:
+            try:
+                ref = int(x_raw.strip())
+                if ref < 0:
+                    raise ValueError(f"reference number must be non-negative, got {ref}")
+                self.reference_number = ref
+            except ValueError:
+                if strict:
+                    raise
+
         self.title: str | None = self.header.get("T")
         """Primary tune title (first ``T:`` field in the header)."""
 
@@ -232,35 +247,40 @@ class Tune:
         self.type: str = self.header.get("R", "?")
         """Tune type/rhythm from ``R:`` (or ``'?'`` if absent)."""
 
-        key_raw = self.header.get("K", "C")
-        try:
-            self.key: Key = parse_key(key_raw)
-        except ValueError:
-            if strict:
-                raise
-            self.key = Key("C")
+        self.key: Key = Key("C")
+        """Key (tonic and mode) from ``K:`` field,
+        falling back to C major if absent or invalid.
+        """
 
-        meter_raw = self.header.get("M")
-        self.meter: Fraction | None = None
-        self._meter_arg: str | None = None
-        if meter_raw is not None:
+        key_raw = self.header.get("K")
+        if key_raw is not None:
             try:
-                self.meter = parse_meter(meter_raw)
-                self._meter_arg = meter_raw
+                self.key = parse_key(key_raw)
             except ValueError:
                 if strict:
                     raise
+
+        self.meter: Meter | None = None
+        """Meter from ``M:`` field, or ``None`` if absent or invalid."""
+
+        meter_raw = self.header.get("M")
+        if meter_raw is not None:
+            try:
+                self.meter = parse_meter(meter_raw)
+            except ValueError:
+                if strict:
+                    raise
+
+        self.unit_duration: Fraction = default_unit_duration(self.meter)
+        """Unit duration from ``L:`` field, or default based on meter if absent or invalid."""
 
         unit_raw = self.header.get("L")
         if unit_raw is not None:
             try:
-                self.unit_duration: Fraction = parse_unit_duration(unit_raw)
+                self.unit_duration = parse_unit_duration(unit_raw)
             except ValueError:
                 if strict:
                     raise
-                self.unit_duration = default_unit_duration(self.meter)
-        else:
-            self.unit_duration = default_unit_duration(self.meter)
 
     @property
     def is_parsed(self) -> bool:
@@ -313,7 +333,7 @@ class Tune:
             self._measures = extract_measures(
                 self.doc.body,
                 key=self.key,
-                meter=self._meter_arg,
+                meter=self.meter,
                 unit_duration=self.unit_duration,
             )
         return self._measures
@@ -370,7 +390,7 @@ class Tune:
         ms = self.play() if played else self.measures
         nd = max(len(str(len(ms))), 1)
         for i, measure in enumerate(ms[:n], start=1):
-            print(f"{i:0{nd}d}: {measure.to_abc()}")
+            print(f"{i:0{nd}d}: {measure}")
 
     def validate(self) -> list[Diagnostic]:
         """Run AST, lyric, and measure-duration validation on this tune."""

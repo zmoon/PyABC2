@@ -8,6 +8,7 @@ import pytest
 
 from pyabc2 import Key, Note, Tune
 from pyabc2.parse import (
+    Meter,
     ResolvedChord,
     ResolvedNote,
     ResolvedRest,
@@ -36,27 +37,54 @@ from pyabc2.sources import load_example_abc
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"),
+    ("raw", "expected", "expected_dur", "expected_str"),
     [
-        ("4/4", Fraction(4, 4)),
-        ("6/8", Fraction(6, 8)),
-        ("9/8", Fraction(9, 8)),
-        ("C", Fraction(4, 4)),
-        ("C|", Fraction(2, 2)),
-        ("(2+3)/8", Fraction(5, 8)),
-        ("2+3/8", Fraction(5, 8)),
-        ("none", None),
-        ("", None),
+        ("4/4", Meter(4, 4), Fraction(4, 4), "4/4"),
+        ("6/8", Meter(6, 8), Fraction(6, 8), "6/8"),
+        ("9/8", Meter(9, 8), Fraction(9, 8), "9/8"),
+        ("C", Meter(4, 4, symbol="C"), Fraction(4, 4), "C"),
+        ("C|", Meter(2, 2, symbol="C|"), Fraction(2, 2), "C|"),
+        ("(2+3)/8", Meter((2, 3), 8), Fraction(5, 8), "(2+3)/8"),
+        ("2+3/8", Meter((2, 3), 8), Fraction(5, 8), "(2+3)/8"),
+        ("none", None, None, None),
+        ("", None, None, None),
     ],
 )
-def test_parse_meter(raw: str, expected: Fraction | None) -> None:
-    assert parse_meter(raw) == expected
+def test_parse_meter(
+    raw: str,
+    expected: Meter | None,
+    expected_dur: Fraction | None,
+    expected_str: str | None,
+) -> None:
+    m = parse_meter(raw)
+    assert m == expected
+    assert Meter.from_abc(raw) == expected
+    if m is not None:
+        assert m.duration == expected_dur
+        assert str(m) == expected_str
+
+
+def test_meter_distinct_and_constructors() -> None:
+    m68 = Meter(6, 8)
+    m34 = Meter(3, 4)
+    assert m68 != m34
+    assert m68.duration == m34.duration == Fraction(3, 4)
+    assert m68.is_compound is True
+    assert m34.is_compound is False
+
+    with pytest.raises(ValueError):
+        Meter(0, 4)
+    with pytest.raises(ValueError):
+        Meter(4, 0)
+    with pytest.raises(ValueError):
+        extract_measures(parse_body("A |"), meter=Fraction(0))
 
 
 def test_default_unit_duration() -> None:
+    assert default_unit_duration(Meter(2, 4)) == Fraction(1, 16)
     assert default_unit_duration(Fraction(2, 4)) == Fraction(1, 16)
-    assert default_unit_duration(Fraction(6, 8)) == Fraction(1, 8)
-    assert default_unit_duration(Fraction(4, 4)) == Fraction(1, 8)
+    assert default_unit_duration(Meter(6, 8)) == Fraction(1, 8)
+    assert default_unit_duration(Meter(4, 4)) == Fraction(1, 8)
     assert default_unit_duration(None) == Fraction(1, 8)
 
 
@@ -127,11 +155,34 @@ def test_parse_note() -> None:
         parse_note("C0")
 
 
-def test_measure_to_abc() -> None:
-    body = parse_body("F2- [DF]- z/ | Z2 |")
+def test_measure_str() -> None:
+    body = parse_body("|1 F2- [DF]- z/ :| Z2 |")
     measures = extract_measures(body, key="D", meter="4/4", unit_duration="1/8")
-    assert measures[0].to_abc() == "F2- [DF]- z/"
-    assert measures[1].to_abc() == "Z2"
+    assert str(measures[0]) == "| [1 F2- [DF]- z/ :|"
+    assert str(measures[1]) == "Z2 |"
+
+    # Bar-scoped accidentals round-trip cleanly (including cancellations and chords)
+    for k, src, expected in (
+        ("G", "=F ^F |", "=F ^F |"),
+        ("G", "=F F f |", "=F F f |"),
+        ("D", "G ^G =G |", "G ^G =G |"),
+        ("D", "[^GB] =G |", "[^GB] =G |"),
+        ("C", "^^F F =F __B B |", "^^F F =F __B B |"),
+    ):
+        m = extract_measures(parse_body(src), key=k, meter="4/4", unit_duration="1/8")[0]
+        assert str(m) == expected
+        m_rt = extract_measures(parse_body(str(m)), key=k, meter="4/4", unit_duration="1/8")[0]
+        assert [n.value for n in m_rt.notes] == [n.value for n in m.notes]
+
+
+def test_measure_notes() -> None:
+    body = parse_body("F2 [D2d] z2 | Z2 |")
+    measures = extract_measures(body, key="D", meter="4/4", unit_duration="1/8")
+    assert [(n.name, n.duration) for n in measures[0].notes] == [
+        ("F#4", Fraction(2, 8)),
+        ("D5", Fraction(2, 8)),
+    ]
+    assert measures[1].notes == []
 
 
 # === Measures, bar-scoped accidentals, rhythm resolution ===
@@ -163,7 +214,7 @@ def test_inline_and_line_context_changes() -> None:
 
     # In D major: F -> F#, C -> C#; L:1/4 so 3 notes = 3/4.
     assert measures[1].key == Key("D")
-    assert measures[1].meter == Fraction(3, 4)
+    assert measures[1].meter == Meter(3, 4)
     assert measures[1].duration == Fraction(3, 4)
     m1_notes = [ev.note for ev in measures[1].events if isinstance(ev, ResolvedNote)]
     assert [n.class_name for n in m1_notes] == ["F#", "C#", "A"]

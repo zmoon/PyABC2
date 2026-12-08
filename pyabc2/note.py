@@ -2,6 +2,7 @@
 Note class (pitch + duration)
 """
 
+from collections.abc import Iterable
 from fractions import Fraction
 
 from .key import Key
@@ -23,6 +24,14 @@ _DURATION_FRAC_TO_HTML = {
 _DEFAULT_OCTAVE_BASE = 4
 _DEFAULT_KEY = Key("Cmaj")
 _DEFAULT_UNIT_DURATION = Fraction("1/8")
+
+
+def _abc_accidental(class_name: str) -> tuple[str, str]:
+    """Return ``(natural_letter, abc_accidental)`` from a pitch class name."""
+    acc = class_name[1:]
+    if not acc:
+        return class_name, "="
+    return class_name[0], "".join(_ACCIDENTAL_ASCII_TO_ABC[c] for c in acc)
 
 
 class Note(Pitch):
@@ -137,32 +146,36 @@ class Note(Pitch):
         key: Key = _DEFAULT_KEY,
         octave_base: int = _DEFAULT_OCTAVE_BASE,
         unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+        bar_accidentals: Iterable[Pitch | str] | None = None,
     ) -> str:
-        """Convert to ABC notation string."""
+        """Convert to ABC notation string.
+
+        Parameters
+        ----------
+        key
+            Active key signature context (default: C major).
+        octave_base
+            Octave corresponding to uppercase ABC letters ``C``–``B`` (default: 4).
+        unit_duration
+            Active ``L:`` unit note length (default: ``1/8``).
+        bar_accidentals
+            Optional pitches already active earlier in the same measure, given as
+            SPN strings (e.g. ``'F4'``, ``'G#4'``) or :class:`Pitch` / :class:`Note`
+            instances. Later entries override earlier ones for the same letter and octave.
+        """
         octave = self.octave
-        note_name = self.class_name
+        note_nat, desired_acc = _abc_accidental(self.class_name)
 
-        # Mark natural if necessary in the key context
-        pc = self.to_pitch_class()
-        if not pc.acc and pc not in key.scale:
-            note_name += "="
+        key_acc = key.accidentals.get(note_nat)
+        active_acc = _ACCIDENTAL_ASCII_TO_ABC[key_acc] if key_acc is not None else "="
+        if bar_accidentals is not None:
+            for item in bar_accidentals:
+                p = Pitch.from_name(item) if isinstance(item, str) else item
+                p_nat, p_acc = _abc_accidental(p.class_name)
+                if (p_nat, p.octave) == (note_nat, octave):
+                    active_acc = p_acc
 
-        # Accidental(s). Hack for now
-        if len(note_name) == 1:
-            note_nat = note_name
-            acc = ""
-        elif len(note_name) == 2:
-            note_nat = note_name[0]
-            acc = _ACCIDENTAL_ASCII_TO_ABC[note_name[1]]
-        else:
-            raise NotImplementedError(f"note name longer than 2 chars {note_name!r}")
-
-        # Adjust for key sig
-        assert acc in {"", "^", "_", "="}
-        if acc in {"^", "_"} and note_nat in key.accidentals:
-            acc = ""
-        if acc == "=" and note_nat in [str(pc) for pc in key.scale]:
-            acc = ""
+        acc = "" if desired_acc == active_acc else desired_acc
 
         # Lowercase letter if in 2nd octave or more
         if octave > octave_base:

@@ -347,6 +347,25 @@ def test_to_abc_nat():
     assert n.name == "G4"
     assert n.to_abc(key=Key("Amaj")) == "=G", "explicit natural needed"
     assert n.to_abc(key=Key("C")) == "G", "implicit natural okay"
+    assert Note.from_abc("_F", key=Key("G")).to_abc(key=Key("G")) == "_F"
+
+
+def test_to_abc_bar_accidentals() -> None:
+    key = Key("G")
+    f_nat = Note.from_abc("=F", key=key)
+    f_sharp = Note.from_abc("^F", key=key)
+    f_high = Note.from_abc("f", key=key)
+
+    # Accepts SPN strings, Pitch/Note instances, and overrides earlier entries in order
+    assert f_nat.to_abc(key=key, bar_accidentals=["F4"]) == "F"
+    assert f_nat.to_abc(key=key, bar_accidentals=["F=4"]) == "F"
+    assert f_high.to_abc(key=key, bar_accidentals=[Pitch.from_name("F4")]) == "f"
+    assert f_sharp.to_abc(key=key, bar_accidentals=[f_nat]) == "^F"
+    assert f_sharp.to_abc(key=key, bar_accidentals=["F4", "F#4"]) == "F"
+    assert Note.from_abc("=G").to_abc(key=Key("D"), bar_accidentals=["G#4"]) == "=G"
+    assert Note.from_abc("^^F").to_abc() == "^^F"
+    assert Note.from_abc("__B").to_abc() == "__B"
+    assert Note.from_abc("=F").to_abc(bar_accidentals=["F##4"]) == "=F"
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,7 @@ from fractions import Fraction
 import pytest
 
 from pyabc2 import HeaderInfo, Key, Tune
-from pyabc2.parse import INFO_FIELDS, ABCParseError, FormatConfig, Measure
+from pyabc2.parse import INFO_FIELDS, ABCParseError, FormatConfig, Measure, Meter
 
 # Norbeck version
 # http://www.norbeck.nu/abc/display.asp?rhythm=jig&ref=12
@@ -29,10 +29,13 @@ def test_simple_tune_and_lazy_parsing() -> None:
 
     # Header metadata is available immediately without parsing the music body.
     assert t.is_parsed is False
+    assert t.reference_number == 12
     assert t.title == "Have a Drink with Me"
     assert t.key == Key("G")
     assert t.type == "jig"
-    assert t.meter == Fraction(6, 8)
+    assert t.meter == Meter(6, 8)
+    assert t.meter.duration == Fraction(6, 8)
+    assert str(t.meter) == "6/8"
     assert t.unit_duration == Fraction(1, 8)
 
     # Accessing measures triggers lazy body parsing once and returns written measures.
@@ -178,3 +181,13 @@ def test_tune_tolerant_malformed_headers_and_rest_printing(
     t_rest = Tune("T:R\nM:4/4\nL:1/8\nK:C\nG2 z2 Z4 |\n")
     t_rest.print_measures()
     assert "G2 z2 Z4" in capsys.readouterr().out
+
+    # reference_number defaults to 1 when X: is absent, empty, or invalid (strict=False)
+    assert Tune("T:No X\nK:G\nG2 |\n").reference_number == 1
+    assert Tune("X:0\nT:Zero X\nK:G\nG2 |\n", strict=True).reference_number == 0
+    assert Tune("X:\nT:Empty X\nK:G\nG2 |\n").reference_number == 1
+    assert Tune("X:-1\nT:Neg X\nK:G\nG2 |\n").reference_number == 1
+    assert Tune("X:abc\nT:Bad X\nK:G\nG2 |\n", strict=False).reference_number == 1
+    for bad_x in ("X:\n", "X:-1\n", "X:abc\n"):
+        with pytest.raises(ValueError):
+            Tune(f"{bad_x}T:Bad X\nK:G\nG2 |\n", strict=True)

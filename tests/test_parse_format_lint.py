@@ -65,7 +65,7 @@ def test_format_opinionated_defaults_and_idempotence() -> None:
     # Line-ending `!` does not produce a spurious blank line, and explicit `"dollar"` works
     assert format_body(parse_body("G2 A2 !\nB2 c2 |")) == "G2 A2\nB2 c2 |"
     assert (
-        format_body(parse_body("G2 A2 ! B2 c2 |"), FormatConfig(line_break_style="dollar"))
+        format_body(parse_body("G2 A2 ! B2 c2 |"), FormatConfig(inline_line_break="dollar"))
         == "G2 A2 $ B2 c2 |"
     )
 
@@ -114,12 +114,12 @@ def test_format_reflow_continuations_and_lyric_safety() -> None:
     cont = "G2 A2 \\\nB2 c2 !\nd2 e2 |\n"
     assert (
         format_body(
-            parse_body(cont), FormatConfig(strip_continuations=True, line_break_style="strip")
+            parse_body(cont), FormatConfig(strip_continuations=True, inline_line_break="strip")
         )
         == "G2 A2 B2 c2\nd2 e2 |"
     )
     assert (
-        format_body(parse_body("G2 A2 ! B2 c2 |"), FormatConfig(line_break_style="newline"))
+        format_body(parse_body("G2 A2 ! B2 c2 |"), FormatConfig(inline_line_break="newline"))
         == "G2 A2\nB2 c2 |"
     )
 
