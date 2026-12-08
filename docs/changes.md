@@ -2,7 +2,8 @@
 
 ## v0.2.0 (unreleased)
 
-* Set min Python to 3.11
+* Initial PEG parser, lazy {class}`~pyabc2.Tune` parsing, and lint/validate/format tools ({pull}`121`)
+* Set min Python to 3.11 ({pull}`121`)
 
 ### Breaking changes
 
@@ -40,7 +41,8 @@
 * Add {meth}`~pyabc2.Key.from_abc` (and {func}`pyabc2.parse.parse_key`, {func}`~pyabc2.parse.parse_note`,
   {func}`~pyabc2.parse.parse_unit_duration`) for ABC-specific `K:` / note / `L:` parsing while keeping
   {class}`~pyabc2.Key` focused on music theory.
-* Add {attr}`~pyabc2.Tune.reference_number`, {class}`~pyabc2.parse.Meter` (preserving written
+* Add {attr}`~pyabc2.Tune.reference_number`, {attr}`~pyabc2.Tune.meter`,
+  {attr}`~pyabc2.Tune.unit_duration`, {class}`~pyabc2.parse.Meter` (preserving written
   numerators/denominators and `C`/`C|` symbols), {attr}`~pyabc2.parse.Measure.notes` and rich
   Jupyter measure display, and {meth}`~pyabc2.Note.with_duration`.
 * Parser-independent ABC v2.1 AST ({mod}`pyabc2.parse.ast`), layered pedagogical + full PEG grammars,
