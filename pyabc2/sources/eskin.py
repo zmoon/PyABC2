@@ -44,7 +44,7 @@ _TUNEBOOK_KEY_TO_URL = {
     "hardy_2026": f"{_TBWS}/paul_hardy_2026_3oct2026.html",
     "cce_dublin_2001": f"{_CCE_SD}/cce_dublin_2001_tunebook_29jun2026.html",
     "cce_san_diego_jan2025": f"{_CCE_SD}/cce_san_diego_tunes_31jan2025.html",
-    "cce_san_diego_jun2026": f"{_TBWS}/comhaltas-san-diego-tunebook-3oct2026.html",
+    "cce_san_diego_nov2026": f"{_TBWS}/comhaltas-san-diego-tunebook-3nov2026.html",
     # https://michaeleskin.com/tunebooks.html#websites_18th_century_collections
     "playford1": f"{_TBWS}/playford_1_partington_17jan2025.html",
     "playford2": f"{_TBWS}/playford_2_partington_17jan2025.html",
@@ -57,7 +57,7 @@ https://michaeleskin.com/tunebooks.html
 
 # Definitive versions
 _TUNEBOOK_ALIAS = {
-    "cce_san_diego": "cce_san_diego_jun2026",
+    "cce_san_diego": "cce_san_diego_nov2026",
 }
 for _alias, _target in _TUNEBOOK_ALIAS.items():
     _TUNEBOOK_KEY_TO_URL[_alias] = _TUNEBOOK_KEY_TO_URL[_target]
