@@ -14,6 +14,14 @@ Note types
    Pitch
    Note
 
+Key attributes:
+
+.. autosummary::
+   :toctree: api/
+
+   PitchClass.value
+   Pitch.value
+
 Alternative initializers:
 
 .. autosummary::
@@ -51,6 +59,15 @@ Conversion:
    Note.to_abc
    Note.with_duration
 
+Interval types
+==============
+
+.. autosummary::
+   :toctree: api/
+
+   pitch.SimpleInterval
+   pitch.SignedInterval
+
 Key type
 ========
 
@@ -62,6 +79,7 @@ Key type
 .. autosummary::
    :toctree: api/
 
+   Key.tonic
    Key.from_abc
    Key.relative
 
@@ -96,6 +114,7 @@ Other metadata from the ABC can be found in the :attr:`Tune.header`
    :toctree: api/
 
    HeaderInfo
+   HeaderInfo.get_all
    Tune.header
    Tune.abc
 
@@ -144,7 +163,12 @@ Measures & resolution
    :toctree: api/
 
    Measure
+   Measure.notes
+   Measure.duration
    Meter
+   Meter.from_abc
+   Meter.duration
+   Meter.is_compound
    ResolvedNote
    ResolvedRest
    ResolvedChord
@@ -188,6 +212,7 @@ Formatting
    :toctree: api/
 
    FormatConfig
+   FormatConfig.preserve
    format_tune
    format_body
    format_header
@@ -214,6 +239,8 @@ and :mod:`pyabc2.parse.ast` for the full set of AST node dataclasses.
 .. autosummary::
    :toctree: api/
 
+   ast
+   fields
    InfoField
    Span
    TuneDocument

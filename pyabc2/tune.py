@@ -355,7 +355,7 @@ class Tune:
         chord_strategy: Literal["first", "top", "bottom", "error"] | None = None,
         rest_strategy: Literal["skip", "extend", "error"] | None = None,
     ) -> Iterator[Note]:
-        """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from :meth:`play`."""
+        """Yield a monophonic :class:`~pyabc2.note.Note` melody stream from :meth:`~Tune.play`."""
         c_strategy = self._chord_strategy if chord_strategy is None else chord_strategy
         r_strategy = self._rest_strategy if rest_strategy is None else rest_strategy
         return iter_notes(
