@@ -65,6 +65,7 @@ exclude = [
     ".pre-commit-config.yaml",
     ".readthedocs.yaml",
     ".github/",
+    "scripts/",
 ]
 
 [tool.black]

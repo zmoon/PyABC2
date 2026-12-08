@@ -53,6 +53,11 @@
   and Ruff-like data-driven linter with surgical span-based autofixes
   ({func}`~pyabc2.parse.lint_tune`, {func}`~pyabc2.parse.fix_abc`).
 
+## v0.1.6 (2026-12-03)
+
+* Update Eskin CCE San Diego ({pull}`118`)
+* Update Bill Black tunefolders ({pull}`119`)
+
 ## v0.1.5 (2026-11-03)
 
 * Update Bill Black ({pull}`117`)

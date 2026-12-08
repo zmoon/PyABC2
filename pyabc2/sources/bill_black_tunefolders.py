@@ -50,7 +50,7 @@ class Collection:
                     for subfolder in self.subfolders
                 ]
             else:
-                return [f"{ITTL}tunefolders/{num}/{num}-ABC.rtf"]
+                return [f"{ITTL}tunefolders/{num}/{num}-all-ABC.rtf"]
 
     @property
     def files(self) -> list[Path]:
@@ -66,122 +66,84 @@ COLLECTIONS: list[Collection] = [
         key="aif",
         title="Allan's Irish Fiddler",
         folder="11",
+        urls=[
+            f"{ITTL}tunefolders/11/11-ABC.rtf",
+        ],
     ),
     Collection(
         key="bbmg",
         title="BB's Mostly Gems",
         folder="12",
-        urls=[
-            f"{ITTL}tunefolders/12/12-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="bs",
         title="Bulmer & Sharpley",
         folder="13",
-        urls=[
-            f"{ITTL}tunefolders/13/13-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="car",
         title="Carolan Tunes",
         folder="14",
-        urls=[
-            f"{ITTL}tunefolders/14/14-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="cre",
         title="Ceol Rince na hÉireann",
         folder="18",
-        urls=[
-            f"{ITTL}tunefolders/18/18-all-ABC.rtf",
-        ],
     ),
     Collection(
         key="dmi",
         title="Dance Music of Ireland",
         folder="21",
+        urls=[
+            f"{ITTL}tunefolders/21/21-ABC.rtf",
+        ],
     ),
     Collection(
         key="dmwc",
         title="Dance Music of Willie Clancy",
         folder="22",
+        urls=[
+            f"{ITTL}tunefolders/22/22-ABC.rtf",
+        ],
     ),
     Collection(
         key="foinn",
         title="Foinn Seisiún",
         folder="25",
-        subfolders=[
-            "251",
-            "252",
-            "253",
-        ],
     ),
     Collection(
         key="jol",
         title="Johnny O'Leary of Sliabh Luachra",
         folder="31",
-        subfolders=[
-            "31-AI",
-            "31-JY",
-        ],
     ),
     Collection(
         key="levey",
         title="Levey Collection",
         folder="33",
-        subfolders=[
-            "331",
-            "332",
-        ],
     ),
     Collection(
         key="ofpc",
         title="O'Farrell's Pocket Companion",
         folder="48",
-        subfolders=[
-            "481",
-            "482",
-            "483",
-            "484",
-        ],
     ),
     Collection(
         key="moi",
         title="Music of Ireland",
         folder="49",
-        urls=[
-            f"{ITTL}tunefolders/49/491-airs/491-AE/491-AE-ABC.rtf",
-            f"{ITTL}tunefolders/49/491-airs/491-FK/491-FK-ABC.rtf",
-            f"{ITTL}tunefolders/49/491-airs/491-LQ/491-LQ-ABC.rtf",
-            f"{ITTL}tunefolders/49/491-airs/491-RST/491-RST-ABC.rtf",
-            f"{ITTL}tunefolders/49/491-airs/491-WZ/491-WZ-ABC.rtf",
-            f"{ITTL}tunefolders/49/492-hps/492-AM/492-AM-ABC.rtf",
-            f"{ITTL}tunefolders/49/492-hps/492-NY/492-NY-ABC.rtf",
-            f"{ITTL}tunefolders/49/493-jigs/493-AH/493-AH-ABC.rtf",
-            f"{ITTL}tunefolders/49/493-jigs/493-IP/493-IP-ABC.rtf",
-            f"{ITTL}tunefolders/49/493-jigs/493-RY/493-RY-ABC.rtf",
-            f"{ITTL}tunefolders/49/494-misc/494-ABC.rtf",
-            f"{ITTL}tunefolders/49/495-reels/495-AF/495-AF-ABC.rtf",
-            f"{ITTL}tunefolders/49/495-reels/495-GL/495-GL-ABC.rtf",
-            f"{ITTL}tunefolders/49/495-reels/495-MR/495-MR-ABC.rtf",
-            f"{ITTL}tunefolders/49/495-reels/495-SY/495-SY-ABC.rtf",
-            f"{ITTL}tunefolders/49/496-sjigs/496-ABC.rtf",
-            f"{ITTL}tunefolders/49/497-arr/497-ABC.rtf",
+        subfolders=[
+            "491",
+            "492",
+            "493",
+            "494",
+            "495",
+            "496",
+            "497",
         ],
     ),
     Collection(
         key="roche",
         title="Roche Collection",
         folder="53",
-        subfolders=[
-            "531",
-            "532",
-            "533",
-            "534",
-        ],
     ),
 ]
 
