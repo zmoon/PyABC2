@@ -2,25 +2,13 @@
 Note class (pitch + duration)
 """
 
-import re
+from collections.abc import Iterable
 from fractions import Fraction
 
 from .key import Key
-from .pitch import ACCIDENTAL_DVALUES, Pitch, pitch_class_value
-
-_S_RE_NOTE = (
-    r"(?P<acc>\^|\^\^|=|_|__)?"
-    r"(?P<note>[a-gA-G])"
-    r"(?P<oct>[,']*)"
-    r"(?P<num>[0-9]+)?"
-    r"(?P<slash>/+)?"
-    r"(?P<den>[0-9]+)?"
-)
-RE_NOTE = re.compile(_S_RE_NOTE)
-
+from .pitch import Pitch
 
 _ACCIDENTAL_ASCII_TO_ABC = {"#": "^", "b": "_", "=": "="}
-_ACCIDENTAL_ABC_TO_ASCII = {v: k for k, v in _ACCIDENTAL_ASCII_TO_ABC.items()}
 
 _DURATION_FRAC_TO_HTML = {
     Fraction("1"): "&#119133;",
@@ -33,27 +21,17 @@ _DURATION_FRAC_TO_HTML = {
     Fraction("1/128"): "&#119140;",
 }
 
-
-def _octave_from_abc_parts(note: str, oct: str | None = None, *, base: int = 4):
-    """
-    Parameters
-    ----------
-    base
-        The octave number of the uppercase notes with no `,` or `'` (C, D, E, F, ...).
-    """
-    doctave_from_case = 0 if note.isupper() else 1
-    if oct is not None:
-        doctave_plus = oct.count("'")
-        doctave_minus = oct.count(",")
-    else:
-        doctave_plus = doctave_minus = 0
-
-    return base + doctave_from_case + doctave_plus - doctave_minus
-
-
 _DEFAULT_OCTAVE_BASE = 4
 _DEFAULT_KEY = Key("Cmaj")
 _DEFAULT_UNIT_DURATION = Fraction("1/8")
+
+
+def _abc_accidental(class_name: str) -> tuple[str, str]:
+    """Return ``(natural_letter, abc_accidental)`` from a pitch class name."""
+    acc = class_name[1:]
+    if not acc:
+        return class_name, "="
+    return class_name[0], "".join(_ACCIDENTAL_ASCII_TO_ABC[c] for c in acc)
 
 
 class Note(Pitch):
@@ -158,89 +136,9 @@ class Note(Pitch):
 
         but this can be adjusted using the keyword arguments.
         """
-        m = RE_NOTE.match(abc)
-        return cls._from_abc_match(m, key=key, octave_base=octave_base, unit_duration=unit_duration)
+        from .parse import parse_note
 
-    @classmethod
-    def _from_abc_match(
-        cls,
-        m: re.Match | None,
-        *,
-        key: Key = _DEFAULT_KEY,
-        octave_base: int = _DEFAULT_OCTAVE_BASE,
-        unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
-    ) -> "Note":
-        # `re.Match[str]` seems to work only in 3.9+ ?
-        # TODO: key could be a string or Key instance to make it simpler?
-        if m is None:
-            raise ValueError("invalid ABC note specification")
-            # TODO: would be nice to have the input string in this error message
-
-        g = m.groupdict()
-
-        note = g["note"]
-        octave_marks = g["oct"]
-        acc_marks = g["acc"]
-
-        octave = _octave_from_abc_parts(note, octave_marks, base=octave_base)
-        nat_class_name = note.upper()
-
-        if acc_marks is not None:
-            acc_ascii = acc_marks
-            for a, b in _ACCIDENTAL_ABC_TO_ASCII.items():
-                acc_ascii = acc_ascii.replace(a, b)
-        else:
-            acc_ascii = ""
-
-        # Compute value
-        dvalue_acc = 0 if acc_marks is None else acc_marks.count("^") - acc_marks.count("_")
-        if acc_marks is None:
-            # Only bring in key signature if no accidental marks
-            dvalue_key = (
-                0
-                if nat_class_name not in key.accidentals
-                else ACCIDENTAL_DVALUES[key.accidentals[nat_class_name]]
-            )
-        else:
-            dvalue_key = 0
-        value = pitch_class_value(nat_class_name) + 12 * octave + dvalue_acc + dvalue_key
-
-        # Determine duration
-        sla = g["slash"]
-        num = g["num"]
-        den = g["den"]
-        if sla is not None:
-            # raise ValueError("only whole multiples of L supported at this time")
-            if num is None and den is None:
-                # Special case: `/` as shorthand for 1/2 and can be multiple
-                relative_duration = Fraction("1/2") ** sla.count("/")
-            elif num is not None and den is not None:
-                # We have both numerator and denominator
-                assert (
-                    sla == "/"
-                ), "there should only be one `/` when using both numerator and denominator"
-                relative_duration = Fraction(f"{num}/{den}")
-            elif den is not None:
-                # When only denominator, numerator 1 is assumed
-                assert sla == "/", "there should only be one `/` when only denominator is used"
-                relative_duration = Fraction(f"1/{den}")
-            elif num is not None:
-                # When only numerator, denominator 2 is assumed
-                assert sla == "/", "there should be only one `/` when only numerator is used"
-                # ^ Not 100% sure about this though
-                relative_duration = Fraction(f"{num}/2")
-            else:
-                raise ValueError(f"invalid relative duration spec. in {m.group(0)!r}")
-                # (Shouldn't ever get here.)
-        else:
-            relative_duration = Fraction(num) if num is not None else Fraction(1)
-
-        note = cls(value, relative_duration * unit_duration)
-        if acc_marks is not None:
-            note._class_name = nat_class_name + acc_ascii
-        note._octave = octave
-
-        return note
+        return parse_note(abc, key=key, octave_base=octave_base, unit_duration=unit_duration)
 
     def to_abc(
         self,
@@ -248,32 +146,36 @@ class Note(Pitch):
         key: Key = _DEFAULT_KEY,
         octave_base: int = _DEFAULT_OCTAVE_BASE,
         unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+        bar_accidentals: Iterable[Pitch | str] | None = None,
     ) -> str:
-        """Convert to ABC notation string."""
+        """Convert to ABC notation string.
+
+        Parameters
+        ----------
+        key
+            Active key signature context (default: C major).
+        octave_base
+            Octave corresponding to uppercase ABC letters ``C``–``B`` (default: 4).
+        unit_duration
+            Active ``L:`` unit note length (default: ``1/8``).
+        bar_accidentals
+            Optional pitches already active earlier in the same measure, given as
+            SPN strings (e.g. ``'F4'``, ``'G#4'``) or :class:`Pitch` / :class:`Note`
+            instances. Later entries override earlier ones for the same letter and octave.
+        """
         octave = self.octave
-        note_name = self.class_name
+        note_nat, desired_acc = _abc_accidental(self.class_name)
 
-        # Mark natural if necessary in the key context
-        pc = self.to_pitch_class()
-        if not pc.acc and pc not in key.scale:
-            note_name += "="
+        key_acc = key.accidentals.get(note_nat)
+        active_acc = _ACCIDENTAL_ASCII_TO_ABC[key_acc] if key_acc is not None else "="
+        if bar_accidentals is not None:
+            for item in bar_accidentals:
+                p = Pitch.from_name(item) if isinstance(item, str) else item
+                p_nat, p_acc = _abc_accidental(p.class_name)
+                if (p_nat, p.octave) == (note_nat, octave):
+                    active_acc = p_acc
 
-        # Accidental(s). Hack for now
-        if len(note_name) == 1:
-            note_nat = note_name
-            acc = ""
-        elif len(note_name) == 2:
-            note_nat = note_name[0]
-            acc = _ACCIDENTAL_ASCII_TO_ABC[note_name[1]]
-        else:
-            raise NotImplementedError(f"note name longer than 2 chars {note_name!r}")
-
-        # Adjust for key sig
-        assert acc in {"", "^", "_", "="}
-        if acc in {"^", "_"} and note_nat in key.accidentals:
-            acc = ""
-        if acc == "=" and note_nat in [str(pc) for pc in key.scale]:
-            acc = ""
+        acc = "" if desired_acc == active_acc else desired_acc
 
         # Lowercase letter if in 2nd octave or more
         if octave > octave_base:
@@ -307,6 +209,10 @@ class Note(Pitch):
         note._octave = p._octave
 
         return note
+
+    def with_duration(self, duration: Fraction) -> "Note":
+        """Return a copy of this note with a new duration, preserving pitch spelling."""
+        return type(self).from_pitch(self, duration=duration)
 
     def to_pitch(self) -> Pitch:
         """Convert to pitch, preserving the class name."""

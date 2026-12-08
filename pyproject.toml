@@ -9,8 +9,10 @@ readme = "README.md"
 license = {file = "LICENSE"}
 classifiers = ["License :: OSI Approved :: MIT License"]
 dynamic = ["version", "description"]
-requires-python = ">=3.10,<4"
-dependencies = []
+requires-python = ">=3.11,<4"
+dependencies = [
+    "pyparsing ~=3.3",
+]
 
 [project.urls]
 Home = "https://github.com/zmoon/PyABC2"
@@ -34,6 +36,7 @@ abcjs-headless = [
     "nodejs-wheel-binaries",
 ]
 test = [
+    "coverage >=7.6",
     "mypy",
     "pandas-stubs ==2.*",
     "pytest",
@@ -49,6 +52,7 @@ doc = [
     "furo",
     "matplotlib",
     "myst-nb",
+    "pyparsing[diagrams] ~=3.3",
     "sphinx ==8.*",
     "sphinx-copybutton",
     "sphinx-inline-tabs",
@@ -91,3 +95,9 @@ ignore = ["pyabc2/sources/_lzstring.py"]
 
 [tool.coverage.run]
 omit = ["pyabc2/sources/_lzstring.py"]
+
+[tool.coverage.report]
+exclude_also = [
+    'case _:\n\s*assert_never\(',
+    'assert_never\(',
+]

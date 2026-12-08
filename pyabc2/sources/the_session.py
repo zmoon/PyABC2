@@ -18,8 +18,8 @@ from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from .._util import get_logger as _get_logger
-from ..parse import Tune
+from pyabc2 import Tune
+from pyabc2._util import get_logger as _get_logger
 
 if TYPE_CHECKING:  # pragma: no cover
     import pandas
