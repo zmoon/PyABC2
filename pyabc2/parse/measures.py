@@ -14,10 +14,11 @@ Converts a :class:`~pyabc2.parse.ast.TuneBody` or
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import Literal, TypeAlias, TypeVar, assert_never
+from typing import Any, Literal, TypeAlias, TypeVar, assert_never
 
 from ..key import Key
 from ..note import Note
@@ -42,6 +43,7 @@ from .ast import (
 
 __all__ = (
     "Measure",
+    "Meter",
     "ResolvedChord",
     "ResolvedEvent",
     "ResolvedNote",
@@ -57,6 +59,51 @@ __all__ = (
 
 _RE_SIMPLE_METER = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 _RE_COMPOUND_METER = re.compile(r"^\s*\(?\s*(\d+(?:\s*\+\s*\d+)+)\s*\)?\s*/\s*(\d+)\s*$")
+
+
+@dataclass(frozen=True, slots=True)
+class Meter:
+    """Musical time signature / ABC ``M:`` meter preserving written numerator and denominator."""
+
+    numerator: int | tuple[int, ...]
+    denominator: int
+    symbol: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.denominator <= 0:
+            raise ValueError(f"meter denominator must be positive, got {self.denominator}")
+        if isinstance(self.numerator, tuple):
+            if not self.numerator or any(n <= 0 for n in self.numerator):
+                raise ValueError(f"meter numerator parts must be positive, got {self.numerator!r}")
+        elif self.numerator <= 0:
+            raise ValueError(f"meter numerator must be positive, got {self.numerator}")
+
+    @property
+    def duration(self) -> Fraction:
+        """Total rhythmic duration of one full measure as a :class:`Fraction`."""
+        num = sum(self.numerator) if isinstance(self.numerator, tuple) else self.numerator
+        return Fraction(num, self.denominator)
+
+    @property
+    def is_compound(self) -> bool:
+        """Whether this is a compound meter (6/8, 9/8, or 12/8) for ABC v2.1 tuplet defaults."""
+        return (
+            isinstance(self.numerator, int)
+            and self.denominator == 8
+            and self.numerator in (6, 9, 12)
+        )
+
+    @classmethod
+    def from_abc(cls, raw: str) -> Meter | None:
+        """Parse an ABC ``M:`` field value (returns ``None`` for ``''`` or ``'none'``)."""
+        return parse_meter(raw)
+
+    def __str__(self) -> str:
+        if self.symbol is not None:
+            return self.symbol
+        if isinstance(self.numerator, tuple):
+            return f"({'+'.join(str(n) for n in self.numerator)})/{self.denominator}"
+        return f"{self.numerator}/{self.denominator}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +150,7 @@ class Measure:
     ending_label: str | None
     part: str | None
     key: Key
-    meter: Fraction | None
+    meter: Meter | None
     unit_duration: Fraction
     events: tuple[ResolvedEvent, ...]
     span: Span
@@ -119,73 +166,129 @@ class Measure:
                 total += ev.duration
         return total
 
-    def to_abc(self) -> str:
-        """Render this measure's resolved events as space-separated ABC tokens."""
-        tokens: list[str] = []
+    @property
+    def notes(self) -> list[Note]:
+        """Resolved :class:`~pyabc2.note.Note` instances in this measure (chords reduced to top note, rests skipped)."""
+        out: list[Note] = []
+        for ev in self.events:
+            if isinstance(ev, ResolvedNote):
+                out.append(ev.note)
+            elif isinstance(ev, ResolvedChord):
+                top = _pick_chord_item(ev.notes, "top", lambda n: n.value)
+                out.append(top.with_duration(ev.duration))
+            elif isinstance(ev, ResolvedRest):
+                continue
+            else:
+                assert_never(ev)
+        return out
+
+    def __str__(self) -> str:
+        """Compact single-line ABC summary of this measure's bars, endings, and resolved events."""
+        parts: list[str] = []
+        if self.leading_bar is not None:
+            parts.append(self.leading_bar.symbol)
+        if self.ending_label is not None:
+            parts.append(f'["{self.ending_label}"')
+        elif self.endings:
+            parts.append("[" + ",".join(str(n) for n in self.endings))
+        bar_accidentals: dict[tuple[str, int], Note] = {}
         for ev in self.events:
             if isinstance(ev, ResolvedNote):
                 tie = "-" if ev.tied else ""
-                tokens.append(
-                    f"{ev.note.to_abc(key=self.key, unit_duration=self.unit_duration)}{tie}"
+                parts.append(
+                    f"{ev.note.to_abc(key=self.key, unit_duration=self.unit_duration, bar_accidentals=bar_accidentals.values())}{tie}"
                 )
+                bar_accidentals[(ev.note.class_name[0], ev.note.octave)] = ev.note
             elif isinstance(ev, ResolvedChord):
-                inner = "".join(
-                    note.to_abc(key=self.key, unit_duration=self.unit_duration) for note in ev.notes
-                )
+                inner_parts: list[str] = []
+                for note in ev.notes:
+                    inner_parts.append(
+                        note.to_abc(
+                            key=self.key,
+                            unit_duration=self.unit_duration,
+                            bar_accidentals=bar_accidentals.values(),
+                        )
+                    )
+                    bar_accidentals[(note.class_name[0], note.octave)] = note
                 tie = "-" if ev.tied else ""
-                tokens.append(f"[{inner}]{tie}")
+                parts.append(f"[{''.join(inner_parts)}]{tie}")
             elif isinstance(ev, ResolvedRest):
                 if ev.multi_measure_count is not None:
                     dur_s = str(ev.multi_measure_count) if ev.multi_measure_count != 1 else ""
                 else:
                     dur_s = _format_duration_fraction(ev.duration / self.unit_duration)
-                tokens.append(f"{ev.kind}{dur_s}")
+                parts.append(f"{ev.kind}{dur_s}")
             else:
                 assert_never(ev)
-        return " ".join(tokens)
+        if self.trailing_bar is not None:
+            parts.append(self.trailing_bar.symbol)
+        return " ".join(parts)
+
+    def _repr_html_(self) -> None:  # pragma: no cover
+        try:
+            from IPython.display import display
+
+            from ..abcjs.widget import ABCJSWidget
+        except ImportError:
+            warnings.warn(
+                "The 'abcjs-widget' extra is required for HTML representation of measures via abcjs."
+            )
+        else:
+            abc = (
+                f"M:{self.meter if self.meter is not None else 'none'}\n"
+                f"L:{self.unit_duration.numerator}/{self.unit_duration.denominator}\n"
+                f"K:{self.key}\n"
+                f"{self}\n"
+            )
+            display(ABCJSWidget(abc=abc))
+
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:  # pragma: no cover
+        if cycle:
+            p.text(f"{type(self).__name__}(...)")
+            return
+        part_s = f", part={self.part!r}" if self.part is not None else ""
+        p.text(
+            f"{type(self).__name__}("
+            f"index={self.index}{part_s}, key={self.key}, meter={self.meter}, abc={str(self)!r}"
+            ")"
+        )
 
 
 # === Meter, unit-duration, and key field parsers ===
 
 
-def _parse_meter_info(raw: str) -> tuple[Fraction | None, bool]:
-    """Return ``(meter_fraction_or_none, is_compound)`` for an ABC ``M:`` field value."""
+def parse_meter(raw: str) -> Meter | None:
+    """Parse an ABC ``M:`` value (e.g. ``'6/8'``, ``'C|'``, ``'none'``) to a :class:`Meter`."""
     s = raw.strip()
     if not s or s.lower() == "none":
-        return None, False
+        return None
     if s == "C":
-        return Fraction(4, 4), False
+        return Meter(4, 4, symbol="C")
     if s == "C|":
-        return Fraction(2, 2), False
+        return Meter(2, 2, symbol="C|")
 
     m = _RE_SIMPLE_METER.match(s)
     if m is not None:
         num, den = int(m.group(1)), int(m.group(2))
-        if den == 0:
-            raise ValueError(f"invalid meter denominator 0 in {raw!r}")
-        is_compound = den == 8 and num in (6, 9, 12)
-        return Fraction(num, den), is_compound
+        if num <= 0 or den <= 0:
+            raise ValueError(f"invalid meter specification: {raw!r}")
+        return Meter(num, den)
 
     mc = _RE_COMPOUND_METER.match(s)
     if mc is not None:
-        num = sum(int(part) for part in mc.group(1).split("+"))
+        parts = tuple(int(part) for part in mc.group(1).split("+"))
         den = int(mc.group(2))
-        if den == 0:
-            raise ValueError(f"invalid meter denominator 0 in {raw!r}")
-        return Fraction(num, den), False
+        if den <= 0 or any(p <= 0 for p in parts):
+            raise ValueError(f"invalid meter specification: {raw!r}")
+        return Meter(parts, den)
 
     raise ValueError(f"invalid ABC meter specification: {raw!r}")
 
 
-def parse_meter(raw: str) -> Fraction | None:
-    """Parse an ABC ``M:`` value (e.g. ``'6/8'``, ``'C|'``, ``'none'``) to a :class:`Fraction`."""
-    meter, _ = _parse_meter_info(raw)
-    return meter
-
-
-def default_unit_duration(meter: Fraction | None) -> Fraction:
+def default_unit_duration(meter: Meter | Fraction | None) -> Fraction:
     """Compute ABC v2.1 §4.3 default ``L:`` unit note length from the active meter."""
-    if meter is not None and meter < Fraction(3, 4):
+    dur = meter.duration if isinstance(meter, Meter) else meter
+    if dur is not None and dur < Fraction(3, 4):
         return Fraction(1, 16)
     return Fraction(1, 8)
 
@@ -401,18 +504,24 @@ def extract_measures(
     body: TuneBody,
     *,
     key: Key | str = "C",
-    meter: Fraction | str | None = None,
+    meter: Meter | Fraction | str | None = None,
     unit_duration: Fraction | str | None = None,
     octave_base: int = 4,
 ) -> list[Measure]:
-    r"""Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`\ s."""
+    r"""Group a parsed :class:`~pyabc2.parse.ast.TuneBody` into resolved :class:`Measure`\ s.
+
+    Pass ``meter`` as a :class:`Meter` or ABC string (e.g. ``'6/8'``) to preserve the written
+    denominator; passing a :class:`~fractions.Fraction` uses its reduced numerator/denominator.
+    """
     active_key = key if isinstance(key, Key) else parse_key(key)
 
     if isinstance(meter, str):
-        active_meter, is_compound = _parse_meter_info(meter)
+        active_meter = parse_meter(meter)
+    elif isinstance(meter, Fraction):
+        active_meter = Meter(meter.numerator, meter.denominator)
     else:
         active_meter = meter
-        is_compound = False
+    is_compound = active_meter.is_compound if active_meter is not None else False
 
     if unit_duration is None:
         active_unit = default_unit_duration(active_meter)
@@ -490,7 +599,8 @@ def extract_measures(
                 pass  # shortcut: malformed in-body K: ignored here; validate.py can report it
         elif field_key == "M":
             try:
-                active_meter, is_compound = _parse_meter_info(field_value)
+                active_meter = parse_meter(field_value)
+                is_compound = active_meter.is_compound if active_meter is not None else False
                 if not unit_explicit:
                     active_unit = default_unit_duration(active_meter)
             except ValueError:
@@ -597,7 +707,11 @@ def extract_measures(
                         if item.duration is not None and item.duration.numerator is not None
                         else 1
                     )
-                    dur = active_meter * count if active_meter is not None else active_unit * count
+                    dur = (
+                        active_meter.duration * count
+                        if active_meter is not None
+                        else active_unit * count
+                    )
                     cur_events.append(
                         ResolvedRest(
                             kind=item.kind,

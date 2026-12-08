@@ -37,7 +37,7 @@ from .ast import (
     UnparsedNode,
     VoiceOverlayNode,
 )
-from .measures import Measure, ResolvedRest, extract_measures, extract_measures_from_tune
+from .measures import Measure, Meter, ResolvedRest, extract_measures, extract_measures_from_tune
 
 __all__ = (
     "Diagnostic",
@@ -107,9 +107,9 @@ def validate_measures(measures: Sequence[Measure]) -> list[Diagnostic]:
         n > 0
         and measures[0].meter is not None
         and not _is_multi_measure_rest_only(measures[0])
-        and Fraction(0) < measures[0].duration < measures[0].meter
+        and Fraction(0) < measures[0].duration < measures[0].meter.duration
     ):
-        tune_pickup = (measures[0].duration, measures[0].meter)
+        tune_pickup = (measures[0].duration, measures[0].meter.duration)
 
     section_pickup: Fraction | None = None
 
@@ -121,7 +121,7 @@ def validate_measures(measures: Sequence[Measure]) -> list[Diagnostic]:
             section_pickup = None
 
         dur = m.duration
-        expected = m.meter
+        expected = m.meter.duration
 
         if dur == expected:
             continue
@@ -143,7 +143,8 @@ def validate_measures(measures: Sequence[Measure]) -> list[Diagnostic]:
             if (
                 i + 1 < n
                 and starts[i + 1]
-                and measures[i + 1].meter == expected
+                and (next_meter := measures[i + 1].meter) is not None
+                and next_meter.duration == expected
                 and not _is_multi_measure_rest_only(measures[i + 1])
                 and Fraction(0) < measures[i + 1].duration < expected
                 and dur + measures[i + 1].duration == expected
@@ -521,7 +522,7 @@ def validate_body(
     body: TuneBody,
     *,
     key: Key | str = "C",
-    meter: Fraction | str | None = None,
+    meter: Meter | Fraction | str | None = None,
     unit_duration: Fraction | str | None = None,
     declared_decorations: set[str] | None = None,
 ) -> list[Diagnostic]:

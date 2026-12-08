@@ -66,13 +66,40 @@ class FormatConfig:
 
     Default values apply clean, opinionated whitespace and ABC v2.1 line-break formatting
     while preserving musical line breaks. Use :meth:`preserve` for lossless round-tripping.
+
+    Parameters
+    ----------
+    header_spacing
+        Spacing after the colon in header/inline fields: ``'single'`` (default), ``'none'``,
+        or ``'preserve'``.
+    bar_spacing
+        Spacing around bar lines: ``'around'`` (default), ``'none'``, or ``'preserve'``.
+    bars_per_line
+        If set, reflow consecutive lyric-free music lines to this many measures per line.
+    strip_continuations
+        If ``True``, join lines connected by trailing ``\\`` continuations.
+    inline_line_break
+        How to format inline line-break tokens (``!`` or ``$``) already present in the music body:
+        ``'newline'`` (default, split onto a new line), ``'dollar'`` (normalize to ``$``),
+        ``'preserve'``, or ``'strip'``.
+    strip_grace_notes
+        If ``True``, remove grace notes (``{g}``).
+    strip_decorations
+        If ``True``, remove shorthand and delimited decorations (``~``, ``!roll!``, etc.).
+    strip_chord_symbols
+        If ``True``, remove quoted chord symbols / annotations (``"G"``).
+    flatten_chords
+        How to handle simultaneous chords (``[CEG]``): ``'keep'`` (default), ``'top'``,
+        ``'first'``, or ``'bottom'``.
+    exclude_parts
+        Optional set of ``P:`` part labels to omit from the formatted body.
     """
 
     header_spacing: Literal["preserve", "single", "none"] = "single"
     bar_spacing: Literal["preserve", "around", "none"] = "around"
     bars_per_line: int | None = None
     strip_continuations: bool = False
-    line_break_style: Literal["preserve", "newline", "dollar", "strip"] = "newline"
+    inline_line_break: Literal["preserve", "newline", "dollar", "strip"] = "newline"
     strip_grace_notes: bool = False
     strip_decorations: bool = False
     strip_chord_symbols: bool = False
@@ -87,7 +114,7 @@ class FormatConfig:
             bar_spacing="preserve",
             bars_per_line=None,
             strip_continuations=False,
-            line_break_style="preserve",
+            inline_line_break="preserve",
         )
 
 
@@ -229,7 +256,7 @@ def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
         case SpacerNode():
             return f"y{item.width}" if item.width is not None else "y"
         case LineBreakNode():
-            match cfg.line_break_style:
+            match cfg.inline_line_break:
                 case "preserve":
                     return item.symbol
                 case "dollar":
@@ -239,7 +266,7 @@ def _format_item(item: BodyItem, cfg: FormatConfig) -> str | None:
                 case "strip":
                     return None
                 case _:
-                    assert_never(cfg.line_break_style)
+                    assert_never(cfg.inline_line_break)
         case VoiceOverlayNode():
             return "&"
         case UnparsedNode():
@@ -258,7 +285,7 @@ def _normalize_items_spacing(items: Sequence[BodyItem], cfg: FormatConfig) -> li
             continue
         if isinstance(it, ChordSymbolNode) and cfg.strip_chord_symbols:
             continue
-        if isinstance(it, LineBreakNode) and cfg.line_break_style == "strip":
+        if isinstance(it, LineBreakNode) and cfg.inline_line_break == "strip":
             continue
         filtered.append(it)
 
@@ -311,7 +338,7 @@ def _normalize_items_spacing(items: Sequence[BodyItem], cfg: FormatConfig) -> li
             if (
                 next_it is not None
                 and not isinstance(next_it, (BeamBreakNode, VariantEndingNode))
-                and not (isinstance(next_it, LineBreakNode) and cfg.line_break_style == "newline")
+                and not (isinstance(next_it, LineBreakNode) and cfg.inline_line_break == "newline")
             ):
                 out.append(BeamBreakNode(" ", it.span))
             continue
@@ -351,7 +378,7 @@ def _render_music_items(
                 first_non_ws = False
     raw_line = "".join(pieces)
 
-    # Split if `line_break_style == "newline"` produced embedded newlines; drop empty parts
+    # Split if `inline_line_break == "newline"` produced embedded newlines; drop empty parts
     # from a line-ending/leading `!` or `$` so we don't insert spurious blank lines.
     if "\n" in raw_line:
         sub_lines = [part.strip(" \t") for part in raw_line.split("\n")]
@@ -552,10 +579,10 @@ def format_body(body: TuneBody, config: FormatConfig | None = None) -> str:
                 continue
 
             _flush_reflow()
-            # Avoid splitting a line with attached `w:` lyrics via `line_break_style="newline"`.
+            # Avoid splitting a line with attached `w:` lyrics via `inline_line_break="newline"`.
             line_cfg = (
-                replace(cfg, line_break_style="preserve")
-                if cfg.line_break_style == "newline" and _line_has_aligned_lyrics(lines, idx)
+                replace(cfg, inline_line_break="preserve")
+                if cfg.inline_line_break == "newline" and _line_has_aligned_lyrics(lines, idx)
                 else cfg
             )
             out.extend(

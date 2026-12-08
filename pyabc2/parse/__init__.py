@@ -53,6 +53,7 @@ from .format import FormatConfig, format_body, format_header, format_tune
 from .lint import LintFinding, TextEdit, apply_fixes, fix_abc, lint_body, lint_tune
 from .measures import (
     Measure,
+    Meter,
     ResolvedChord,
     ResolvedEvent,
     ResolvedNote,
@@ -107,6 +108,7 @@ __all__ = (
     "LintFinding",
     "LyricLine",
     "Measure",
+    "Meter",
     "MusicLine",
     "NoteNode",
     "ResolvedChord",

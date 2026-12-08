@@ -79,6 +79,7 @@ are available as instance attributes:
 .. autosummary::
    :toctree: api/
 
+   Tune.reference_number
    Tune.title
    Tune.titles
    Tune.type
@@ -143,6 +144,7 @@ Measures & resolution
    :toctree: api/
 
    Measure
+   Meter
    ResolvedNote
    ResolvedRest
    ResolvedChord

@@ -48,10 +48,11 @@ Targets the [ABC v2.1 spec](https://abcnotation.com/wiki/abc:standard:v2.1/) sub
 
 ## Next steps
 
+* **ABC files / tunebooks:** multi-tune `.abc` file parsing (`parse_file` with file headers and tune splitting, replacing ad-hoc splitting in `sources/`) and file-level linting (e.g. unique `X:` reference numbers)
 * **Playback & melody:** `chord_strategy="closest"` (pick chord note nearest neighboring melody pitches), opt-in D.S./D.C./Coda/Fine jump unfolding, and an optional `iter_melody()` / `Rest` stream if explicit silence gaps are needed alongside `iter_notes()`
-* **Measures:** musical `Measure.number` (pickup = 0, 1-based full bars) alongside 0-based `Measure.index`, plus part-based measure numbering/selection (e.g. `A-M6`, `B-M2`, using explicit `P:` labels, repeat/double-bar sections, or tune-type + measure-count heuristics when written without section bars)
-* **Formatter:** meter-aware beam grouping (`B A G` ↔ `BAG`) and backtick insertion/stripping
-* **Linter:** heuristic detection of missing repeat signs (e.g. `|1 ... :|2` without opening `|:`) and optional autofix for missing required header fields (`X:`, `T:`, `K:`)
+* **Measures & display:** musical `Measure.number` (pickup = 0, 1-based full bars) alongside 0-based `Measure.index`, measure slice selection and corresponding replacement (for applying variations) by number or part-based label (e.g. `A-M6`, `B-M2`, using explicit `P:` labels, repeat/double-bar sections, or tune-type + measure-count heuristics when written without section bars), full-fidelity AST/span measure formatting (matching `format_tune`), and prettier `Tune.print_measures` display
+* **Formatter:** header field sorting (respecting ABC v2.1 `X` first, `T` second, `K` last with a clean canonical order like `X, T, C, ..., R, M, L, ..., K`), meter-aware beam grouping (`B A G` ↔ `BAG`, directly via `BeamBreakNode` without adding beam groups to the AST), `I:linebreak $` mode (marking original staff breaks with `$` while reflowing source lines independently via `bars_per_line`), and backtick insertion/stripping
+* **Linter:** heuristic detection of missing repeat signs (e.g. `|1 ... :|2` without opening `|:`), single-tune vs. file-level `X:` handling, and optional autofix for missing required header fields (`X:`, `T:`, `K:`)
 * **CLI:** command-line entry point (`pyabc2 lint` / `pyabc2 format` / `pyabc2 check`)
 * **Performance:** optional faster parser backend (e.g. Rust/PyO3) targeting the same `pyabc2.parse.ast` dataclasses if full-corpus throughput ever needs a boost
 
