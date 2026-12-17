@@ -8,13 +8,12 @@ Requires:
 
 import logging
 import os
-import string
 import warnings
 from pathlib import Path
 from textwrap import indent
 
-from .._util import get_logger as _get_logger
-from ..parse import Tune
+from pyabc2 import Tune
+from pyabc2._util import get_logger as _get_logger
 
 logger = _get_logger(__name__)
 
@@ -45,8 +44,6 @@ _TYPE_PREFIX = {
     "waltzes": "hnwaltz",
 }  # TODO: add the others
 
-_TYPE_TO_FN_PREFIX = {v: k for k, v in _TYPE_PREFIX.items()}
-
 # https://en.wikibooks.org/wiki/LaTeX/Special_Characters#Escaped_codes
 _COMBINING_ACCENT_FROM_ASCII_SYM = {
     "`": "\u0300",  # grave
@@ -57,10 +54,6 @@ _COMBINING_ACCENT_FROM_ASCII_SYM = {
 }
 
 _URL_NETLOCS = {"norbeck.nu", "www.norbeck.nu"}
-
-_EXPECTED_FAILURES = {
-    "chords": {"hornpipes": [18], "reels": [685]},
-}
 
 
 def _get_paths_type(typ: str) -> list[Path]:
@@ -179,18 +172,11 @@ def _load_one_file(fp: Path, *, ascii_only: bool = False) -> list[Tune]:
 
     tunes: list[Tune] = []
     failed: int = 0
-    expected_failures: list[int] = []
     for abc0 in blocks:
         assert abc0.startswith("X:")
         try:
             tune = Tune(_replace_escaped_diacritics(abc0, ascii_only=ascii_only))
         except Exception as e:  # pragma: no cover
-            x = int(abc0.splitlines()[0].split(":")[1])
-            if "chords" in str(e) and x in _EXPECTED_FAILURES["chords"].get(
-                _TYPE_TO_FN_PREFIX[fp.stem.rstrip(string.digits)], []
-            ):
-                expected_failures.append(x)
-                continue
             msg = f"Failed to load ABC ({e})"
             if _DEBUG_SHOW_FULL_ABC:
                 abc_ = indent(abc0, "  ")
@@ -205,11 +191,6 @@ def _load_one_file(fp: Path, *, ascii_only: bool = False) -> list[Tune]:
         if logger.level == logging.NOTSET or logger.level > logging.DEBUG:
             msg += " Enable logging debug messages to see more info."
         warnings.warn(msg, stacklevel=3)  # to caller of load()
-
-    if expected_failures:
-        logger.debug(
-            f"{len(expected_failures)} expected failure(s) in file {fp.name}: {expected_failures}"
-        )
 
     # Add norbeck.nu/abc/ URLs
     for tune in tunes:

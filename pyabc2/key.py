@@ -233,6 +233,36 @@ SHARP_ORDER = list("FCGDAEB")
 FLAT_ORDER = list("BEADGCF")
 
 
+def _parse_key(key: str) -> tuple[PitchClass, str]:
+    """Parse a key spec string (e.g., ``D``, ``Amin``)
+    and return the tonic and mode (3-char abbreviation).
+    """
+    m = re.match(r"([A-G])(\#|b)?\s*(\w+)?(.*)", key)
+    if m is None:
+        raise ValueError(f"Invalid key specification '{key}'")
+    base, acc, mode, extra = m.groups()
+    if extra != "":
+        warnings.warn(f"extra info {extra!r} in key spec {key!r} ignored", stacklevel=3)
+
+    if acc is None:
+        acc = ""
+
+    # Default to major
+    if mode is None:
+        mode = "major"
+
+    # `m` as an alias for `min`
+    if mode == "m":
+        mode = "minor"
+
+    try:
+        mode = _validate_and_normalize_mode_name(mode)
+    except ValueError as e:
+        raise ValueError(f"Unrecognized mode specification '{mode}' from key '{key}'") from e
+
+    return PitchClass.from_name(base + acc), mode
+
+
 class Key:
     """Key, including mode.
 
@@ -282,7 +312,7 @@ class Key:
             # Handle occasional `K:` line used to indicate default key (C) and tune start
             if name == "":
                 name = "C"
-            self.tonic, self._mode = Key.parse_key(name)
+            self.tonic, self._mode = _parse_key(name)
         else:
             # TODO: default mode to major for consistency?
             # TODO: allow passing tonic as PitchClass
@@ -296,38 +326,12 @@ class Key:
         """Full mode name (e.g., ``Major``)."""
         return _MODE_ABBR_TO_FULL[self._mode].capitalize()
 
-    @staticmethod
-    def parse_key(key: str) -> tuple[PitchClass, str]:
-        """Parse a key spec string (e.g., ``D``, ``Amin``)
-        and return the tonic and mode (3-char abbreviation).
+    @classmethod
+    def from_abc(cls, abc: str) -> "Key":
+        """Parse an ABC ``K:`` field value (e.g., ``'G clef=treble'``, ``'HP'``, ``'none'``)."""
+        from .parse import parse_key
 
-        Used when you pass ``name`` to the constructor.
-        """
-        m = re.match(r"([A-G])(\#|b)?\s*(\w+)?(.*)", key)
-        if m is None:
-            raise ValueError(f"Invalid key specification '{key}'")
-        base, acc, mode, extra = m.groups()
-        if extra != "":
-            warnings.warn(f"extra info {extra!r} in key spec {key!r} ignored", stacklevel=2)
-
-        if acc is None:
-            acc = ""
-
-        # Default to major
-        if mode is None:
-            mode = "major"
-
-        # `m` as an alias for `min`
-        if mode == "m":
-            mode = "minor"
-
-        try:
-            mode = _validate_and_normalize_mode_name(mode)
-        except ValueError as e:
-            raise ValueError(f"Unrecognized mode specification '{mode}' from key '{key}'") from e
-
-        return PitchClass.from_name(base + acc), mode
-        # TODO: probably should either return a Key or be private / maybe outside class
+        return parse_key(abc)
 
     @property
     def key_signature(self) -> list[str]:  # TODO: maybe change name
