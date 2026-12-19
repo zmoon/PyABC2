@@ -5,6 +5,7 @@ pyabc2/sources/_*
 poetry.lock
 venv*/
 docs/api/
+docs/_generated/
 docs/examples/music*.svg
 pyabc2/abcjs/headless/test.*
 
