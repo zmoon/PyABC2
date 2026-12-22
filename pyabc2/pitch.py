@@ -53,7 +53,7 @@ _ACCIDENTAL_ASCII_TO_HTML = {
     "##": "&#119082;",
 }
 _TRAN_NUM_TO_UNICODE = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
-_TRAN_SPN_TO_ASCII = {
+_TRAN_SPN_TO_ASCII: dict[int, int | str] = {
     **{subscript: digit for digit, subscript in _TRAN_NUM_TO_UNICODE.items()},
     **{ord(symbol): acc for acc, symbol in _ACCIDENTAL_ASCII_TO_UNICODE.items() if symbol},
 }
