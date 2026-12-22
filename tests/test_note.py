@@ -184,6 +184,29 @@ def test_pitch_from_etf():
     assert Pitch.from_etf(440) == Pitch.from_name("A4")
 
 
+@pytest.mark.parametrize(
+    ("name", "key", "midi"), [("A0", 1, 21), ("C4", 40, 60), ("A4", 49, 69), ("C8", 88, 108)]
+)
+def test_pitch_number_conversions(name, key, midi):
+    pitch = Pitch.from_name(name)
+    assert pitch.piano_key_number == key
+    assert Pitch.from_piano_key_number(key) == pitch
+    assert pitch.midi_number == midi
+    assert Pitch.from_midi_number(midi) == pitch
+
+
+def test_midi_range():
+    assert Pitch.from_midi_number(0).name == "C-1"
+    assert Pitch.from_midi_number(127).name == "G9"
+    for number in range(128):
+        assert Pitch.from_midi_number(number).midi_number == number
+
+
+def test_piano_numbering_extends_beyond_the_keyboard():
+    for key in range(90):
+        assert Pitch.from_piano_key_number(key).piano_key_number == key
+
+
 def test_pitch_class_to_pitch():
     C4 = Pitch.from_class_value(0, 4)
 
@@ -555,6 +578,8 @@ def test_note_name_preservation():
     [
         "from_name",
         "from_etf",
+        "from_piano_key_number",
+        "from_midi_number",
         "from_pitch_class",
         "from_class_name",
         "from_class_value",
