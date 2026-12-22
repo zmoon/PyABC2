@@ -27,6 +27,8 @@ Alternative initializers:
    Pitch.from_class_value
    Pitch.from_etf
    Pitch.from_helmholtz
+   Pitch.from_midi_number
+   Pitch.from_piano_key_number
    Pitch.from_pitch_class
 
    Note.from_abc

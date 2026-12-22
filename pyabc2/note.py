@@ -330,6 +330,16 @@ class Note(Pitch):
         raise NotImplementedError
 
     @classmethod
+    def from_piano_key_number(cls, *args, **kwargs):
+        """*not implemented*"""
+        raise NotImplementedError
+
+    @classmethod
+    def from_midi_number(cls, *args, **kwargs):
+        """*not implemented*"""
+        raise NotImplementedError
+
+    @classmethod
     def from_helmholtz(cls, *args, **kwargs):
         """*not implemented*"""
         raise NotImplementedError
