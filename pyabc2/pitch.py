@@ -604,6 +604,27 @@ class Pitch:
         """For example, middle C (C4) is 40."""
         return self.value - 8
 
+    @classmethod
+    def from_piano_key_number(cls, number: int) -> "Pitch":
+        """From a piano key number, with A0 at 1 and middle C at 40.
+
+        Like :attr:`piano_key_number`, the numbering extends beyond an 88-key piano.
+        """
+        return cls(number + 8)
+
+    @property
+    def midi_number(self) -> int:
+        """MIDI note number, with middle C at 60 and A4 at 69.
+
+        The result is not clipped to the MIDI range of 0 to 127.
+        """
+        return self.value + 12
+
+    @classmethod
+    def from_midi_number(cls, number: int) -> "Pitch":
+        """From a MIDI note number, with 0 corresponding to C-1."""
+        return cls(number - 12)
+
     @property
     def n(self) -> int:
         """Alias for :attr:`piano_key_number`."""
@@ -644,9 +665,7 @@ class Pitch:
                 stacklevel=2,
             )
 
-        o, v = divmod(n + 8, 12)
-
-        return cls.from_class_value(value=v, octave=o)
+        return cls.from_piano_key_number(n)
 
     @classmethod
     def from_name(cls, name: str) -> "Pitch":
