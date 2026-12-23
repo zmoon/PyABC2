@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import doctest
+import sys
+from collections.abc import Generator
+from urllib.parse import urlsplit
+
+import pytest
+
+_TRANSIENT_HOSTS = {"thesession.org", "michaeleskin.com", "www.michaeleskin.com"}
+
+
+def _transient_web_error_reason(exc: BaseException) -> str | None:
+    """Reason string if `exc` is a transient network failure reaching one of our hosts
+    (or Eskin's bot-protection interstitial, which CI runner IPs sometimes receive).
+
+    Retry-exhausted HTTP statuses (429, 5xx, ...) surface as `RetryError`
+    since the sessions use `Retry(status_forcelist=...)`.
+    Anything else (404, SSL, homepage redirects, unexpected content, ...) is not transient.
+    """
+    if "requests" not in sys.modules:
+        return None
+    import requests
+
+    if (eskin := sys.modules.get("pyabc2.sources.eskin")) and isinstance(
+        exc, eskin.BotChallengeError
+    ):
+        return f"Bot-protection challenge from michaeleskin.com: {exc}"
+
+    if isinstance(exc, doctest.UnexpectedException):
+        inner = exc.exc_info[1]
+        return None if inner is None else _transient_web_error_reason(inner)
+
+    if not isinstance(
+        exc,
+        (
+            requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout,
+            requests.exceptions.RetryError,
+        ),
+    ) or isinstance(exc, requests.exceptions.SSLError):
+        return None
+
+    url = getattr(exc.request, "url", None)
+    host = urlsplit(url).hostname if url else None
+    if host not in _TRANSIENT_HOSTS:
+        return None
+
+    return f"Transient network error reaching {host}: {type(exc).__name__}: {exc}"
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
+    try:
+        return (yield)
+    except Exception as exc:
+        is_web = item.get_closest_marker("web") is not None or isinstance(item, pytest.DoctestItem)
+        if (
+            is_web
+            and not item.config.option.runxfail
+            and (reason := _transient_web_error_reason(exc))
+        ):
+            pytest.xfail(reason)
+        raise

@@ -57,9 +57,15 @@ jobs:
         run: |
           cd docs/examples
           for f in *.ipynb; do
-            if [ "$f" = "sources.ipynb" ] && [ "${{ matrix.python-version }}" != "3.14" ]; then
-              echo "Skipping $f on Python ${{ matrix.python-version }}"
-              continue
+            if [ "$f" = "sources.ipynb" ]; then
+              if [ "${{ matrix.python-version }}" != "3.14" ]; then
+                echo "Skipping $f on Python ${{ matrix.python-version }}"
+                continue
+              fi
+              if ! curl -sf -A pyabc2 --connect-timeout 5 --max-time 10 -o /dev/null "https://thesession.org/tunes/1?format=json"; then
+                echo "::warning::Skipping $f because thesession.org is unreachable from this runner"
+                continue
+              fi
             fi
             jupyter nbconvert --to notebook --execute $f || exit 1
           done

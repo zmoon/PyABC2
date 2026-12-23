@@ -13,9 +13,10 @@ import functools
 import json
 import re
 from collections import defaultdict
+from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from pyabc2 import Tune
 from pyabc2._util import get_logger as _get_logger
@@ -63,6 +64,63 @@ for _alias, _target in _TUNEBOOK_ALIAS.items():
     _TUNEBOOK_KEY_TO_URL[_alias] = _TUNEBOOK_KEY_TO_URL[_target]
 
 _URL_NETLOCS = {"michaeleskin.com", "www.michaeleskin.com"}
+
+
+def _check_not_homepage_redirect(r: requests.Response, *, url: str) -> None:
+    """Raise RuntimeError if `r` redirects (or redirected) to the Eskin homepage."""
+    # HEAD / allow_redirects=False keeps 3xx + Location header;
+    # GET (allow_redirects=True) follows redirects so r.history is non-empty and r.url is final.
+    if r.is_redirect:
+        target = r.headers.get("Location", "")
+    elif r.history:
+        target = r.url or ""
+    else:
+        return
+    if not target:  # pragma: no cover
+        return
+    parts = urlsplit(urljoin(url, target))
+    if parts.netloc in _URL_NETLOCS and parts.path in {"", "/"} and not parts.query:
+        raise RuntimeError(f"URL {url} redirects to homepage ({target})")
+
+
+class BotChallengeError(RuntimeError):
+    """The host served a bot-protection interstitial instead of the requested page."""
+
+
+def _check_not_bot_challenge(r: requests.Response, html: str, *, url: str) -> None:
+    """Raise `BotChallengeError` if `r` is the host's "One moment, please..." interstitial."""
+    m = re.search(r"<title[^>]*>\s*One moment, please\.\.\.\s*</title>", html, flags=re.IGNORECASE)
+    if m:
+        raise BotChallengeError(
+            f"URL {url} returned a bot-protection challenge page. "
+            f"Response: {_summarize_html_response(r, html)}"
+        )
+
+
+def _summarize_html_response(
+    r: requests.Response,
+    html: str,
+    *,
+    snippet_len: int = 200,
+) -> str:
+    """Build a concise single-line diagnostic summary of an HTML response."""
+    parts = [f"status={r.status_code}"]
+    if r.history:
+        parts.append(f"final_url={r.url!r}")
+        parts.append(f"redirects={len(r.history)}")
+    if content_type := r.headers.get("Content-Type"):
+        parts.append(f"content_type={content_type!r}")
+    parts.append(f"len={len(html)}")
+    if m_title := re.search(r"<title[^>]*>(.*?)</title>", html, flags=re.IGNORECASE | re.DOTALL):
+        title = " ".join(unescape(m_title.group(1)).split())
+        parts.append(f"title={title!r}")
+    head = html[: snippet_len * 4]
+    snippet = " ".join(head.split())
+    if len(snippet) > snippet_len or len(html) > len(head):
+        snippet = snippet[:snippet_len] + "..."
+    parts.append(f"snippet={snippet!r}")
+    return ", ".join(parts)
+
 
 _TUNE_TYPE_PATTERN = r"[A-Za-z][A-Za-z &'/-]*"
 _TUNE_TYPE_RE = re.compile(rf"^{_TUNE_TYPE_PATTERN}$")
@@ -371,6 +429,9 @@ def _extract_data_from_html_2025(html: str, *, key: str):
 
         all_data[type_] = data
 
+    if not any(all_data.values()):
+        raise RuntimeError(f"No tunes extracted from 2025-format HTML for Eskin tunebook {key!r}")
+
     return all_data
 
 
@@ -383,8 +444,6 @@ def _extract_data_from_html_2026(html: str, *, key: str):
     # AFAICT, group assignment is only given in the <div class="toc-links">,
     # using the data-group attribute, e.g.:
     # <a href="#tune-farewell-to-whiskey" data-toc-entry="true" data-group="group-1" data-toc-title="Farewell to whiskey"><span>2</span>Farewell to whiskey</a>
-
-    from html import unescape
 
     logger.info(f"Extracting data from HTML for Eskin tunebook {key!r}")
 
@@ -442,6 +501,9 @@ def _extract_data_from_html_2026(html: str, *, key: str):
 
         tunes.append({"id": tune_id, "abc": "\n".join(abc_lines)})
 
+    if not tunes:
+        raise RuntimeError("Unable to find any ABC tune script tags in HTML")
+
     # Group tunes
     all_data = defaultdict(list)
     for tune in tunes:
@@ -452,7 +514,12 @@ def _extract_data_from_html_2026(html: str, *, key: str):
         group_name = group_names.get(group_id, f"Unknown group {group_id}")
         all_data[group_name].append(tune)
 
-    return all_data
+    if not any(all_data.values()):
+        raise RuntimeError(
+            f"Found {len(tunes)} ABC tune script tag(s) but no matching TOC group assignments"
+        )
+
+    return dict(all_data)
 
 
 def _download_data(key: str):
@@ -465,15 +532,25 @@ def _download_data(key: str):
 
     r = session.get(tb_info.url, timeout=5)
     r.raise_for_status()
+    _check_not_homepage_redirect(r, url=tb_info.url)
     html = r.content.decode("utf-8")
+    _check_not_bot_challenge(r, html, url=tb_info.url)
 
     try:
         data = _extract_data_from_html_2025(html, key=key)
     except RuntimeError as e:
         if str(e) == "Unable to detect tune types":
-            # We can be pretty sure it's the new format
-            logger.debug("Tune groups array not detected, assuming new format.")
-            data = _extract_data_from_html_2026(html, key=key)
+            # Try the 2026 format
+            logger.debug("Tune groups array not detected, trying 2026 format.")
+            try:
+                data = _extract_data_from_html_2026(html, key=key)
+            except RuntimeError as e_2026:
+                summary = _summarize_html_response(r, html)
+                raise RuntimeError(
+                    f"Failed to extract tune data for Eskin tunebook {key!r} from {tb_info.url}: "
+                    f"2025 parser failed ({e}); 2026 parser failed ({e_2026}). "
+                    f"Response: {summary}"
+                ) from e_2026
         else:
             raise
 
@@ -542,9 +619,16 @@ def load_meta(key: str, *, redownload: bool = False) -> pandas.DataFrame:
 
     dfs = []
     for group, tunes in data.items():
+        if not tunes:
+            continue
         df_ = pd.DataFrame(tunes)
         df_["group"] = group
         dfs.append(df_)
+    if not dfs:
+        raise RuntimeError(
+            f"No tune data found for Eskin tunebook {key!r} in cached file {fp}. "
+            "Try calling `load_meta(..., redownload=True)`."
+        )
     df = pd.concat(dfs, ignore_index=True)
 
     return df
