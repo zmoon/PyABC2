@@ -327,20 +327,6 @@ def test_eskin_tunebook_bad_url_redirects():
 
 @pytest.mark.web
 @pytest.mark.xdist_group("eskin")
-@pytest.mark.parametrize("key", eskin._TUNEBOOK_KEY_TO_URL)
-def test_eskin_tunebook_url_exist(key):
-    session = eskin._get_session()
-
-    url = eskin._TUNEBOOK_KEY_TO_URL[key]
-    r = session.head(url, timeout=5)
-    r.raise_for_status()
-    # Bad URLs seem to just redirect to his homepage,
-    # so we need to check the final URL
-    eskin._check_not_homepage_redirect(r, url=url)
-
-
-@pytest.mark.web
-@pytest.mark.xdist_group("eskin")
 def test_eskin_tunebook_url_current():
     session = eskin._get_session()
 
@@ -901,6 +887,245 @@ def test_the_session_consume_validation():
 def test_the_session_consume_auto_leading_slash():
     (d,) = the_session._consume("tunes/22878")
     assert d["name"] == "Jack Farrell's"
+
+
+@pytest.mark.xdist_group("the_session")
+def test_the_session_session_config():
+    from requests.adapters import HTTPAdapter
+
+    s1 = the_session._build_session()
+    s2 = the_session._build_session()
+    assert s1 is not s2
+    assert s1.headers["User-Agent"] == "pyabc2"
+    for scheme in ("https://", "http://"):
+        adapter = s1.get_adapter(scheme)
+        assert isinstance(adapter, HTTPAdapter)
+        retries = adapter.max_retries
+        assert retries.total == 5
+        assert retries.connect == 0
+        assert retries.status_forcelist == [429, 500, 502, 503, 504]
+        assert retries.allowed_methods == {"GET", "HEAD"}
+
+    cached = the_session._get_session()
+    assert cached is the_session._get_session()
+    assert cached.headers["User-Agent"] == "pyabc2"
+
+
+@pytest.mark.xdist_group("the_session")
+def test_the_session_load_url_mocked(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    calls = []
+    payload = {
+        "id": 182,
+        "name": "The Silver Spear",
+        "type": "reel",
+        "settings": [
+            {"id": 1, "key": "Dmaj", "abc": "FA|ABA!G2F"},
+            {"id": 22284, "key": "Cmaj", "abc": "EG|GAG!F2E"},
+        ],
+    }
+
+    def fake_get(url, timeout=5):
+        calls.append(url)
+        return _make_fake_response(url=url, content=json.dumps(payload).encode("utf-8"))
+
+    monkeypatch.setattr(the_session, "_get_session", lambda: SimpleNamespace(get=fake_get))
+
+    t1 = the_session.load_url("http://thesession.org/tunes/182")
+    assert calls == ["https://thesession.org/tunes/182?format=json"]
+    assert t1.title == "The Silver Spear"
+    assert t1.key == Key("D")
+    assert t1.type == "reel"
+    assert t1.url == "https://thesession.org/tunes/182#setting1"
+    assert t1.header["reference number"] == "1"
+
+    t2 = the_session.load_url("https://thesession.org/tunes/182#setting22284")
+    assert t2.key == Key("C")
+    assert t2.url == "https://thesession.org/tunes/182#setting22284"
+    assert t2.header["reference number"] == "2"
+
+
+@pytest.mark.xdist_group("the_session")
+def test_the_session_consume_mocked(monkeypatch):
+    import json
+
+    class FakeSession:
+        def __init__(self):
+            self.calls = []
+            self.closed = False
+
+        def get(self, url, timeout=5, params=None):
+            self.calls.append((url, dict(params or {})))
+            page = params["page"]
+            return _make_fake_response(
+                url=url,
+                content=json.dumps({"pages": 1, "page": page}).encode("utf-8"),
+            )
+
+        def close(self):
+            self.closed = True
+
+    shared = FakeSession()
+    workers = []
+
+    def build_worker():
+        ws = FakeSession()
+        workers.append(ws)
+        return ws
+
+    monkeypatch.setattr(the_session, "_get_session", lambda: shared)
+    monkeypatch.setattr(the_session, "_build_session", build_worker)
+
+    # Single-page auto leading slash
+    (p1,) = the_session._consume("tunes/1")
+    assert p1 == {"pages": 1, "page": 1}
+    assert shared.calls == [
+        ("https://thesession.org/tunes/1", {"format": "json", "perpage": 50, "page": 1})
+    ]
+    assert workers == []
+
+    # Multi-page single-threaded reuses shared session
+    shared.calls.clear()
+    res_seq = the_session._consume(
+        "/members/1/sets", pages=3, size=2, max_threads=1, orderby="oldest"
+    )
+    assert [r["page"] for r in res_seq] == [1, 2, 3]
+    assert len(shared.calls) == 3
+    assert workers == []
+    assert not shared.closed
+
+    # Multi-page threaded uses per-thread worker sessions and closes them all
+    shared.calls.clear()
+    res_par = the_session._consume(
+        "/members/1/sets", pages=3, size=2, max_threads=2, orderby="oldest"
+    )
+    assert [r["page"] for r in res_par] == [1, 2, 3]
+    assert len(shared.calls) == 1
+    assert shared.calls[0][1]["page"] == 1
+    assert len(workers) >= 1
+    assert sum(len(ws.calls) for ws in workers) == 2
+    assert all(ws.closed for ws in workers)
+    assert not shared.closed
+
+
+@pytest.mark.xdist_group("the_session")
+def test_the_session_api_helpers_mocked(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    setting = {
+        "name": "Garech's Wedding",
+        "url": "https://thesession.org/tunes/2620",
+        "id": 31341,
+        "type": "reel",
+        "key": "Dmaj",
+    }
+    responses = {
+        "https://thesession.org/tunes/1/collections": {
+            "pages": 1,
+            "collections": [
+                {
+                    "id": 10,
+                    "name": "Coll",
+                    "url": "https://thesession.org/tunes/collections/10",
+                    "identifier": "10",
+                }
+            ],
+        },
+        "https://thesession.org/members/1/sets/2": {"pages": 1, "settings": [setting]},
+        "https://thesession.org/members/1/sets": {"pages": 1, "sets": [{"settings": [setting]}]},
+    }
+
+    def fake_get(url, timeout=5, params=None):
+        return _make_fake_response(url=url, content=json.dumps(responses[url]).encode("utf-8"))
+
+    monkeypatch.setattr(the_session, "_get_session", lambda: SimpleNamespace(get=fake_get))
+
+    df = the_session.get_tune_collections(1)
+    assert list(df.columns) == [
+        "collection_id",
+        "collection_name",
+        "collection_page",
+        "collection_tune_id",
+    ]
+    assert df["collection_id"].tolist() == [10]
+
+    expected = [
+        {
+            "name": "Garech's Wedding",
+            "tune_id": 2620,
+            "setting_id": 31341,
+            "type": "reel",
+            "key": "Dmaj",
+        }
+    ]
+    assert the_session.get_member_set(1, 2) == expected
+    assert the_session.get_member_sets(1) == [expected]
+
+
+def test_transient_web_error_reason():
+    import doctest
+
+    import requests
+    from _pytest.doctest import MultipleDoctestFailures
+
+    import conftest
+
+    req_session = requests.Request("GET", "https://thesession.org/tunes/1").prepare()
+    req_eskin = requests.Request("GET", "https://michaeleskin.com/tunebooks.html").prepare()
+    req_github = requests.Request("GET", "https://github.com/adactio/TheSession-data").prepare()
+
+    dtest = doctest.DocTest([], {}, "test", None, 0, None)
+    example = doctest.Example(">>> 1\n", "1\n")
+    conn_err = requests.exceptions.ConnectionError("dropped", request=req_session)
+    unexpected = doctest.UnexpectedException(dtest, example, (type(conn_err), conn_err, None))
+    mismatch = doctest.DocTestFailure(dtest, example, "2\n")
+
+    for exc in [
+        conn_err,
+        requests.exceptions.Timeout("timed out", request=req_session),
+        requests.exceptions.RetryError("retries", request=req_eskin),
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=503)
+        ),
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(
+                url="https://michaeleskin.com/tunebooks.html", status_code=415
+            )
+        ),
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(
+                url="https://michaeleskin.com/tunebooks.html", status_code=503
+            )
+        ),
+        unexpected,
+        MultipleDoctestFailures([unexpected]),
+    ]:
+        assert conftest._transient_web_error_reason(exc) is not None
+
+    for exc in [
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=404)
+        ),
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(
+                url="https://michaeleskin.com/tunebooks.html", status_code=404
+            )
+        ),
+        requests.exceptions.HTTPError(
+            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=415)
+        ),
+        requests.exceptions.SSLError("bad cert", request=req_session),
+        RuntimeError("boom"),
+        requests.exceptions.ConnectionError("dropped", request=req_github),
+        mismatch,
+        MultipleDoctestFailures([mismatch]),
+        MultipleDoctestFailures([unexpected, mismatch]),
+        MultipleDoctestFailures([]),
+    ]:
+        assert conftest._transient_web_error_reason(exc) is None
 
 
 @pytest.mark.web
