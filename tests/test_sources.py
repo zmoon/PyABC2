@@ -335,6 +335,7 @@ def test_eskin_tunebook_url_current():
     r.raise_for_status()
     eskin._check_not_homepage_redirect(r, url=url)
     html = r.content.decode("utf-8")
+    eskin._check_not_bot_challenge(r, html, url=url)
 
     old_keys = {
         "cce_san_diego_jan2025",
@@ -709,7 +710,7 @@ def test_eskin_summarize_html_response():
 @pytest.mark.xdist_group("eskin")
 def test_eskin_download_data_unrecognized_html(monkeypatch, tmp_path):
     tb_info = eskin.get_tunebook_info("playford1")
-    html = "<html><head><title>One moment, please...</title></head><body>Checking...</body></html>"
+    html = "<html><head><title>Something else</title></head><body>Checking...</body></html>"
     monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
     _patch_session(
         monkeypatch,
@@ -728,9 +729,25 @@ def test_eskin_download_data_unrecognized_html(monkeypatch, tmp_path):
     assert "2025 parser failed" in msg
     assert "2026 parser failed" in msg
     assert "status=200" in msg
-    assert "title='One moment, please...'" in msg
+    assert "title='Something else'" in msg
     assert "snippet=" in msg
     assert not (tmp_path / f"{tb_info.stem}.json.gz").exists()
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_download_data_bot_challenge(monkeypatch, tmp_path):
+    html = "<html><head><title>One moment, please...</title></head><body>Checking...</body></html>"
+    monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
+    _patch_session(
+        monkeypatch,
+        eskin,
+        lambda url, timeout=5: _make_fake_response(url=url, content=html.encode("utf-8")),
+    )
+
+    with pytest.raises(eskin.BotChallengeError, match="bot-protection challenge") as exc_info:
+        eskin.load_meta("playford1")
+    assert "title='One moment, please...'" in str(exc_info.value)
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.xdist_group("eskin")
@@ -1077,6 +1094,7 @@ def test_transient_web_error_reason():
         rexc.RetryError("retries", request=req("https://michaeleskin.com/tunebooks.html")),
         rexc.ConnectionError("dropped", request=req("https://www.michaeleskin.com/")),
         doctest.UnexpectedException(dtest, example, (type(conn_err), conn_err, None)),
+        eskin.BotChallengeError("challenge"),
     ]
     not_transient = [
         rexc.HTTPError(response=_make_fake_response(url=session_req.url, status_code=404)),

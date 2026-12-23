@@ -83,6 +83,20 @@ def _check_not_homepage_redirect(r: requests.Response, *, url: str) -> None:
         raise RuntimeError(f"URL {url} redirects to homepage ({target})")
 
 
+class BotChallengeError(RuntimeError):
+    """The host served a bot-protection interstitial instead of the requested page."""
+
+
+def _check_not_bot_challenge(r: requests.Response, html: str, *, url: str) -> None:
+    """Raise `BotChallengeError` if `r` is the host's "One moment, please..." interstitial."""
+    m = re.search(r"<title[^>]*>\s*One moment, please\.\.\.\s*</title>", html, flags=re.IGNORECASE)
+    if m:
+        raise BotChallengeError(
+            f"URL {url} returned a bot-protection challenge page. "
+            f"Response: {_summarize_html_response(r, html)}"
+        )
+
+
 def _summarize_html_response(
     r: requests.Response,
     html: str,
@@ -520,6 +534,7 @@ def _download_data(key: str):
     r.raise_for_status()
     _check_not_homepage_redirect(r, url=tb_info.url)
     html = r.content.decode("utf-8")
+    _check_not_bot_challenge(r, html, url=tb_info.url)
 
     try:
         data = _extract_data_from_html_2025(html, key=key)

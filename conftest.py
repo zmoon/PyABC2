@@ -11,7 +11,8 @@ _TRANSIENT_HOSTS = {"thesession.org", "michaeleskin.com", "www.michaeleskin.com"
 
 
 def _transient_web_error_reason(exc: BaseException) -> str | None:
-    """Reason string if `exc` is a transient network failure reaching one of our hosts.
+    """Reason string if `exc` is a transient network failure reaching one of our hosts
+    (or Eskin's bot-protection interstitial, which CI runner IPs sometimes receive).
 
     Retry-exhausted HTTP statuses (429, 5xx, ...) surface as `RetryError`
     since the sessions use `Retry(status_forcelist=...)`.
@@ -20,6 +21,11 @@ def _transient_web_error_reason(exc: BaseException) -> str | None:
     if "requests" not in sys.modules:
         return None
     import requests
+
+    if (eskin := sys.modules.get("pyabc2.sources.eskin")) and isinstance(
+        exc, eskin.BotChallengeError
+    ):
+        return f"Bot-protection challenge from michaeleskin.com: {exc}"
 
     if isinstance(exc, doctest.UnexpectedException):
         inner = exc.exc_info[1]
