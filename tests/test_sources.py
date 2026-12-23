@@ -602,18 +602,27 @@ def _make_fake_response(
     content: bytes = b"",
     headers: dict[str, str] | None = None,
     history: list | None = None,
+    json: object = None,
 ):
+    import json as _json
+
     import requests
 
     r = requests.Response()
     r.status_code = status_code
     r.url = url
-    r._content = content
+    r._content = content if json is None else _json.dumps(json).encode("utf-8")
     if headers:
         r.headers.update(headers)
     if history:
         r.history = history
     return r
+
+
+def _patch_session(monkeypatch, module, get):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(module, "_get_session", lambda: SimpleNamespace(get=get))
 
 
 @pytest.mark.xdist_group("eskin")
@@ -699,21 +708,16 @@ def test_eskin_summarize_html_response():
 
 @pytest.mark.xdist_group("eskin")
 def test_eskin_download_data_unrecognized_html(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
     tb_info = eskin.get_tunebook_info("playford1")
     html = "<html><head><title>One moment, please...</title></head><body>Checking...</body></html>"
-    session = SimpleNamespace(
-        get=lambda url, timeout=5: _make_fake_response(
-            url=url,
-            status_code=200,
-            content=html.encode("utf-8"),
-            headers={"Content-Type": "text/html"},
-        )
-    )
-
     monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
-    monkeypatch.setattr(eskin, "_get_session", lambda: session)
+    _patch_session(
+        monkeypatch,
+        eskin,
+        lambda url, timeout=5: _make_fake_response(
+            url=url, content=html.encode("utf-8"), headers={"Content-Type": "text/html"}
+        ),
+    )
 
     with pytest.raises(RuntimeError) as exc_info:
         eskin.load_meta("playford1")
@@ -731,19 +735,16 @@ def test_eskin_download_data_unrecognized_html(monkeypatch, tmp_path):
 
 @pytest.mark.xdist_group("eskin")
 def test_eskin_download_data_homepage_redirect(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
     tb_info = eskin.get_tunebook_info("playford1")
-    session = SimpleNamespace(
-        get=lambda url, timeout=5: _make_fake_response(
-            url="https://michaeleskin.com/",
-            status_code=200,
-            history=[_make_fake_response(url=url, status_code=302)],
-        )
-    )
-
     monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
-    monkeypatch.setattr(eskin, "_get_session", lambda: session)
+    _patch_session(
+        monkeypatch,
+        eskin,
+        lambda url, timeout=5: _make_fake_response(
+            url="https://michaeleskin.com/",
+            history=[_make_fake_response(url=url, status_code=302)],
+        ),
+    )
 
     with pytest.raises(RuntimeError, match="redirects to homepage"):
         eskin.load_meta("playford1")
@@ -913,9 +914,6 @@ def test_the_session_session_config():
 
 @pytest.mark.xdist_group("the_session")
 def test_the_session_load_url_mocked(monkeypatch):
-    import json
-    from types import SimpleNamespace
-
     calls = []
     payload = {
         "id": 182,
@@ -929,9 +927,9 @@ def test_the_session_load_url_mocked(monkeypatch):
 
     def fake_get(url, timeout=5):
         calls.append(url)
-        return _make_fake_response(url=url, content=json.dumps(payload).encode("utf-8"))
+        return _make_fake_response(url=url, json=payload)
 
-    monkeypatch.setattr(the_session, "_get_session", lambda: SimpleNamespace(get=fake_get))
+    _patch_session(monkeypatch, the_session, fake_get)
 
     t1 = the_session.load_url("http://thesession.org/tunes/182")
     assert calls == ["https://thesession.org/tunes/182?format=json"]
@@ -949,8 +947,6 @@ def test_the_session_load_url_mocked(monkeypatch):
 
 @pytest.mark.xdist_group("the_session")
 def test_the_session_consume_mocked(monkeypatch):
-    import json
-
     class FakeSession:
         def __init__(self):
             self.calls = []
@@ -959,10 +955,7 @@ def test_the_session_consume_mocked(monkeypatch):
         def get(self, url, timeout=5, params=None):
             self.calls.append((url, dict(params or {})))
             page = params["page"]
-            return _make_fake_response(
-                url=url,
-                content=json.dumps({"pages": 1, "page": page}).encode("utf-8"),
-            )
+            return _make_fake_response(url=url, json={"pages": 1, "page": page})
 
         def close(self):
             self.closed = True
@@ -1012,9 +1005,6 @@ def test_the_session_consume_mocked(monkeypatch):
 
 @pytest.mark.xdist_group("the_session")
 def test_the_session_api_helpers_mocked(monkeypatch):
-    import json
-    from types import SimpleNamespace
-
     setting = {
         "name": "Garech's Wedding",
         "url": "https://thesession.org/tunes/2620",
@@ -1039,9 +1029,9 @@ def test_the_session_api_helpers_mocked(monkeypatch):
     }
 
     def fake_get(url, timeout=5, params=None):
-        return _make_fake_response(url=url, content=json.dumps(responses[url]).encode("utf-8"))
+        return _make_fake_response(url=url, json=responses[url])
 
-    monkeypatch.setattr(the_session, "_get_session", lambda: SimpleNamespace(get=fake_get))
+    _patch_session(monkeypatch, the_session, fake_get)
 
     df = the_session.get_tune_collections(1)
     assert list(df.columns) == [
@@ -1069,63 +1059,37 @@ def test_transient_web_error_reason():
     import doctest
 
     import requests
-    from _pytest.doctest import MultipleDoctestFailures
+    from requests import exceptions as rexc
 
     import conftest
 
-    req_session = requests.Request("GET", "https://thesession.org/tunes/1").prepare()
-    req_eskin = requests.Request("GET", "https://michaeleskin.com/tunebooks.html").prepare()
-    req_github = requests.Request("GET", "https://github.com/adactio/TheSession-data").prepare()
+    def req(url):
+        return requests.Request("GET", url).prepare()
 
+    session_req = req("https://thesession.org/tunes/1")
+    conn_err = rexc.ConnectionError("dropped", request=session_req)
     dtest = doctest.DocTest([], {}, "test", None, 0, None)
     example = doctest.Example(">>> 1\n", "1\n")
-    conn_err = requests.exceptions.ConnectionError("dropped", request=req_session)
-    unexpected = doctest.UnexpectedException(dtest, example, (type(conn_err), conn_err, None))
-    mismatch = doctest.DocTestFailure(dtest, example, "2\n")
 
-    for exc in [
+    transient = [
         conn_err,
-        requests.exceptions.Timeout("timed out", request=req_session),
-        requests.exceptions.RetryError("retries", request=req_eskin),
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=503)
-        ),
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(
-                url="https://michaeleskin.com/tunebooks.html", status_code=415
-            )
-        ),
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(
-                url="https://michaeleskin.com/tunebooks.html", status_code=503
-            )
-        ),
-        unexpected,
-        MultipleDoctestFailures([unexpected]),
-    ]:
-        assert conftest._transient_web_error_reason(exc) is not None
-
-    for exc in [
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=404)
-        ),
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(
-                url="https://michaeleskin.com/tunebooks.html", status_code=404
-            )
-        ),
-        requests.exceptions.HTTPError(
-            response=_make_fake_response(url="https://thesession.org/tunes/1", status_code=415)
-        ),
-        requests.exceptions.SSLError("bad cert", request=req_session),
+        rexc.Timeout("timed out", request=session_req),
+        rexc.RetryError("retries", request=req("https://michaeleskin.com/tunebooks.html")),
+        rexc.ConnectionError("dropped", request=req("https://www.michaeleskin.com/")),
+        doctest.UnexpectedException(dtest, example, (type(conn_err), conn_err, None)),
+    ]
+    not_transient = [
+        rexc.HTTPError(response=_make_fake_response(url=session_req.url, status_code=404)),
+        rexc.SSLError("bad cert", request=session_req),
+        rexc.ConnectionError("dropped", request=req("https://github.com/adactio/TheSession-data")),
         RuntimeError("boom"),
-        requests.exceptions.ConnectionError("dropped", request=req_github),
-        mismatch,
-        MultipleDoctestFailures([mismatch]),
-        MultipleDoctestFailures([unexpected, mismatch]),
-        MultipleDoctestFailures([]),
-    ]:
-        assert conftest._transient_web_error_reason(exc) is None
+        doctest.DocTestFailure(dtest, example, "2\n"),
+        doctest.UnexpectedException(dtest, example, (RuntimeError, RuntimeError("boom"), None)),
+    ]
+    for exc in transient:
+        assert conftest._transient_web_error_reason(exc) is not None, exc
+    for exc in not_transient:
+        assert conftest._transient_web_error_reason(exc) is None, exc
 
 
 @pytest.mark.web

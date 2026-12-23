@@ -6,69 +6,53 @@ from collections.abc import Generator
 from urllib.parse import urlsplit
 
 import pytest
-from _pytest.doctest import MultipleDoctestFailures
 
-_TRANSIENT_STATUS_BY_HOST: dict[str, frozenset[int]] = {
-    "thesession.org": frozenset({429, 500, 502, 503, 504}),
-    "michaeleskin.com": frozenset({415, 429, 500, 502, 503, 504}),
-    "www.michaeleskin.com": frozenset({415, 429, 500, 502, 503, 504}),
-}
+_TRANSIENT_HOSTS = {"thesession.org", "michaeleskin.com", "www.michaeleskin.com"}
 
 
 def _transient_web_error_reason(exc: BaseException) -> str | None:
+    """Reason string if `exc` is a transient network failure reaching one of our hosts.
+
+    Retry-exhausted HTTP statuses (429, 5xx, ...) surface as `RetryError`
+    since the sessions use `Retry(status_forcelist=...)`.
+    Anything else (404, SSL, homepage redirects, unexpected content, ...) is not transient.
+    """
     if "requests" not in sys.modules:
         return None
     import requests
 
     if isinstance(exc, doctest.UnexpectedException):
         inner = exc.exc_info[1]
-        return _transient_web_error_reason(inner) if inner is not None else None
+        return None if inner is None else _transient_web_error_reason(inner)
 
-    if isinstance(exc, MultipleDoctestFailures):
-        if not exc.failures:
-            return None
-        reasons = [_transient_web_error_reason(f) for f in exc.failures]
-        return reasons[0] if all(r is not None for r in reasons) else None
-
-    if not isinstance(exc, requests.RequestException) or isinstance(
-        exc, requests.exceptions.SSLError
-    ):
-        return None
-
-    url = getattr(exc.request, "url", None) or getattr(exc.response, "url", None)
-    host = urlsplit(url).hostname if url else None
-    if host not in _TRANSIENT_STATUS_BY_HOST:
-        return None
-
-    if isinstance(
+    if not isinstance(
         exc,
         (
             requests.exceptions.ConnectionError,
             requests.exceptions.Timeout,
             requests.exceptions.RetryError,
         ),
-    ):
-        return f"Transient network error reaching {host}: {type(exc).__name__}: {exc}"
+    ) or isinstance(exc, requests.exceptions.SSLError):
+        return None
 
-    if (
-        isinstance(exc, requests.exceptions.HTTPError)
-        and exc.response is not None
-        and exc.response.status_code in _TRANSIENT_STATUS_BY_HOST[host]
-    ):
-        return f"Transient HTTP {exc.response.status_code} from {host}: {exc}"
+    url = getattr(exc.request, "url", None)
+    host = urlsplit(url).hostname if url else None
+    if host not in _TRANSIENT_HOSTS:
+        return None
 
-    return None
+    return f"Transient network error reaching {host}: {type(exc).__name__}: {exc}"
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
-    if item.config.option.runxfail or not (
-        item.get_closest_marker("web") is not None or isinstance(item, pytest.DoctestItem)
-    ):
-        return (yield)
     try:
         return (yield)
     except Exception as exc:
-        if reason := _transient_web_error_reason(exc):
+        is_web = item.get_closest_marker("web") is not None or isinstance(item, pytest.DoctestItem)
+        if (
+            is_web
+            and not item.config.option.runxfail
+            and (reason := _transient_web_error_reason(exc))
+        ):
             pytest.xfail(reason)
         raise
