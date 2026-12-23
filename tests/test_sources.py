@@ -336,12 +336,7 @@ def test_eskin_tunebook_url_exist(key):
     r.raise_for_status()
     # Bad URLs seem to just redirect to his homepage,
     # so we need to check the final URL
-    # TODO: maybe move this to the module
-    if (
-        r.status_code == 302
-        and r.headers.get("Location", "").rstrip("/") == "https://michaeleskin.com"
-    ):
-        raise ValueError(f"{key!r} URL {url} redirects to homepage")
+    eskin._check_not_homepage_redirect(r, url=url)
 
 
 @pytest.mark.web
@@ -352,12 +347,8 @@ def test_eskin_tunebook_url_current():
     url = "https://michaeleskin.com/tunebooks.html"
     r = session.get(url, timeout=5)
     r.raise_for_status()
-    if (
-        r.status_code == 302
-        and r.headers.get("Location", "").rstrip("/") == "https://michaeleskin.com"
-    ):
-        raise ValueError(f"URL {url} redirects to homepage")
-    html = r.text
+    eskin._check_not_homepage_redirect(r, url=url)
+    html = r.content.decode("utf-8")
 
     old_keys = {
         "cce_san_diego_jan2025",
@@ -370,7 +361,11 @@ def test_eskin_tunebook_url_current():
             assert m is None
         else:
             if m is None:
-                raise ValueError(f"Could not find link for tunebook {key!r} in tunebooks page.")
+                summary = eskin._summarize_html_response(r, html)
+                raise ValueError(
+                    f"Could not find link for tunebook {key!r} ({tb_url}) in tunebooks page. "
+                    f"Response: {summary}"
+                )
 
 
 @pytest.mark.web
@@ -493,18 +488,14 @@ def test_eskin_abc_url_bad(caplog):
 @pytest.mark.xdist_group("eskin")
 @pytest.mark.parametrize("use_lzw", [True, False])
 def test_eskin_abc_url_creation(use_lzw):
-    import requests
+    session = eskin._get_session()
 
     abc = load_example_abc("For the Love of Music")
 
     url = eskin.abc_to_abctools_url(abc, lzw=use_lzw)
-    r = requests.head(url, timeout=5)
+    r = session.head(url, timeout=5)
     r.raise_for_status()
-    if (
-        r.status_code == 302
-        and r.headers.get("Location", "").rstrip("/") == "https://michaeleskin.com"
-    ):
-        raise ValueError(f"URL {url} redirects to homepage")
+    eskin._check_not_homepage_redirect(r, url=url)
 
 
 @pytest.mark.xdist_group("eskin")
@@ -616,6 +607,182 @@ def test_eskin_alpha_only_group_validator(s):
 )
 def test_eskin_alpha_only_group_normalization(s):
     assert eskin._normalize_group_name(s) == "tunes"
+
+
+def _make_fake_response(
+    *,
+    url: str,
+    status_code: int = 200,
+    content: bytes = b"",
+    headers: dict[str, str] | None = None,
+    history: list | None = None,
+):
+    import requests
+
+    r = requests.Response()
+    r.status_code = status_code
+    r.url = url
+    r._content = content
+    if headers:
+        r.headers.update(headers)
+    if history:
+        r.history = history
+    return r
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_extract_2025_empty_tunes():
+    with pytest.raises(RuntimeError, match="No tunes extracted"):
+        eskin._extract_data_from_html_2025("const tunes=[];", key="playford1")
+
+
+@pytest.mark.xdist_group("eskin")
+@pytest.mark.parametrize(
+    "html, match",
+    [
+        ("<html><body>hello</body></html>", "Unable to find any ABC tune script tags"),
+        (
+            '<script type="text/plain" id="foo-abc">X:1\nT:Foo\nK:D\nD4</script>',
+            r"Found 1 ABC tune script tag.*no matching TOC group assignments",
+        ),
+    ],
+)
+def test_eskin_extract_2026_errors(html, match):
+    with pytest.raises(RuntimeError, match=match):
+        eskin._extract_data_from_html_2026(html, key="kss")
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_check_not_homepage_redirect():
+    tb_url = eskin._TUNEBOOK_KEY_TO_URL["playford1"]
+
+    for r in [
+        _make_fake_response(
+            url=tb_url, status_code=302, headers={"Location": "https://michaeleskin.com"}
+        ),
+        _make_fake_response(url=tb_url, status_code=302, headers={"Location": "/"}),
+        _make_fake_response(
+            url="https://michaeleskin.com/",
+            status_code=200,
+            history=[_make_fake_response(url=tb_url, status_code=302)],
+        ),
+    ]:
+        with pytest.raises(RuntimeError, match="redirects to homepage"):
+            eskin._check_not_homepage_redirect(r, url=tb_url)
+
+    eskin._check_not_homepage_redirect(
+        _make_fake_response(
+            url="https://michaeleskin.com/other.html",
+            status_code=200,
+            history=[_make_fake_response(url=tb_url, status_code=302)],
+        ),
+        url=tb_url,
+    )
+    eskin._check_not_homepage_redirect(_make_fake_response(url=tb_url, status_code=200), url=tb_url)
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_summarize_html_response():
+    req_url = "https://michaeleskin.com/tunebooks.html"
+    r_plain = _make_fake_response(url=req_url, status_code=200)
+
+    summary_empty = eskin._summarize_html_response(r_plain, "")
+    assert "status=200" in summary_empty
+    assert "len=0" in summary_empty
+    assert "snippet=''" in summary_empty
+
+    html_title = "<html>\n  <head><title>One   moment, &amp;\n please...</title></head></html>"
+    assert "title='One moment, & please...'" in eskin._summarize_html_response(r_plain, html_title)
+
+    long_html = "<div>" + ("a " * 300) + "</div>"
+    assert "...'" in eskin._summarize_html_response(r_plain, long_html, snippet_len=50)
+
+    final_url = "https://michaeleskin.com/other.html"
+    r_redir = _make_fake_response(
+        url=final_url,
+        status_code=200,
+        headers={"Content-Type": "text/html"},
+        history=[_make_fake_response(url=req_url, status_code=302)],
+    )
+    summary_redir = eskin._summarize_html_response(r_redir, "<html></html>")
+    assert "status=200" in summary_redir
+    assert f"final_url={final_url!r}" in summary_redir
+    assert "redirects=1" in summary_redir
+    assert "content_type='text/html'" in summary_redir
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_download_data_unrecognized_html(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    tb_info = eskin.get_tunebook_info("playford1")
+    html = "<html><head><title>One moment, please...</title></head><body>Checking...</body></html>"
+    session = SimpleNamespace(
+        get=lambda url, timeout=5: _make_fake_response(
+            url=url,
+            status_code=200,
+            content=html.encode("utf-8"),
+            headers={"Content-Type": "text/html"},
+        )
+    )
+
+    monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
+    monkeypatch.setattr(eskin, "_get_session", lambda: session)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        eskin.load_meta("playford1")
+
+    msg = str(exc_info.value)
+    assert "'playford1'" in msg
+    assert tb_info.url in msg
+    assert "2025 parser failed" in msg
+    assert "2026 parser failed" in msg
+    assert "status=200" in msg
+    assert "title='One moment, please...'" in msg
+    assert "snippet=" in msg
+    assert not (tmp_path / f"{tb_info.stem}.json.gz").exists()
+
+
+@pytest.mark.xdist_group("eskin")
+def test_eskin_download_data_homepage_redirect(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    tb_info = eskin.get_tunebook_info("playford1")
+    session = SimpleNamespace(
+        get=lambda url, timeout=5: _make_fake_response(
+            url="https://michaeleskin.com/",
+            status_code=200,
+            history=[_make_fake_response(url=url, status_code=302)],
+        )
+    )
+
+    monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
+    monkeypatch.setattr(eskin, "_get_session", lambda: session)
+
+    with pytest.raises(RuntimeError, match="redirects to homepage"):
+        eskin.load_meta("playford1")
+
+    assert not (tmp_path / f"{tb_info.stem}.json.gz").exists()
+
+
+@pytest.mark.xdist_group("eskin")
+@pytest.mark.parametrize("payload", [{}, {"tunes": []}])
+def test_eskin_load_meta_empty_cached_file(monkeypatch, tmp_path, payload):
+    import gzip
+    import json
+
+    tb_info = eskin.get_tunebook_info("playford1")
+    cache_path = tmp_path / f"{tb_info.stem}.json.gz"
+    with gzip.open(cache_path, "wt") as f:
+        json.dump(payload, f)
+
+    monkeypatch.setattr(eskin, "SAVE_TO", tmp_path)
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"No tune data found for Eskin tunebook 'playford1'.*redownload=True",
+    ):
+        eskin.load_meta("playford1")
 
 
 @pytest.mark.web
