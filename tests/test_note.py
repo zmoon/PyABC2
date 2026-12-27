@@ -275,6 +275,31 @@ def test_note_from_abc_key():
     assert Note.from_abc("F", key=Key("D")) == Note.from_abc("^F")
 
 
+def test_note_string_duration():
+    p = Pitch.from_name("Db4")
+    duration = Fraction(3, 8)
+    assert Note(p.value, duration="3/8").duration == duration
+    assert Note.from_pitch(p, duration="3/8") == p.to_note(duration=duration)
+    assert p.to_note(duration="3/8") == Note.from_pitch(p, duration=duration)
+
+
+@pytest.mark.parametrize("key", ["G", Key("G")])
+@pytest.mark.parametrize("unit_duration", ["1/4", Fraction(1, 4)])
+def test_note_abc_string_kwargs(key, unit_duration):
+    n = Note.from_abc("^F3")
+    assert Note.from_abc("F3/2", key=key, unit_duration=unit_duration) == n
+    assert n.to_abc(key=key, unit_duration=unit_duration) == "F3/2"
+
+
+def test_note_invalid_string_kwargs():
+    with pytest.raises(ValueError):
+        Note(48, duration="invalid")
+    with pytest.raises(ValueError):
+        Note.from_abc("C", key="H")
+    with pytest.raises(ValueError):
+        Note(48).to_abc(unit_duration="invalid")
+
+
 def test_note_to_from_abc_consistency():
     n = Note(49, duration=Fraction("1/4"))
     assert Note.from_abc(n.to_abc()) == n

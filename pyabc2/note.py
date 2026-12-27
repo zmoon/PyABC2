@@ -56,6 +56,14 @@ _DEFAULT_KEY = Key("Cmaj")
 _DEFAULT_UNIT_DURATION = Fraction("1/8")
 
 
+def _as_duration(duration: Fraction | str) -> Fraction:
+    return Fraction(duration) if isinstance(duration, str) else duration
+
+
+def _as_key(key: Key | str) -> Key:
+    return Key(key) if isinstance(key, str) else key
+
+
 class Note(Pitch):
     """A note has a pitch and a duration.
 
@@ -65,9 +73,8 @@ class Note(Pitch):
         Chromatic distance from C0 in semitones (half steps).
         For example, C4 (middle C) is 48, A4 is 57.
     duration
-        The duration of the note,
-        e.g. ``1/8`` (``Fraction('1/8')``) for an eighth note,
-        which is the default.
+        The duration of the note as a fraction or string,
+        e.g. ``Fraction('1/8')`` or ``'1/8'`` for an eighth note (the default).
 
     Examples
     --------
@@ -94,11 +101,10 @@ class Note(Pitch):
     Note(value=41, name='F3', duration=1/8)
     """
 
-    def __init__(self, value: int, duration: Fraction = _DEFAULT_UNIT_DURATION):
-        # TODO: accept string duration as well and convert to Fraction?
+    def __init__(self, value: int, duration: Fraction | str = _DEFAULT_UNIT_DURATION):
         super().__init__(value)
 
-        self.duration = duration
+        self.duration = _as_duration(duration)
         """Note duration. By default, 1/8, an eighth note."""
 
     def __str__(self):
@@ -144,9 +150,9 @@ class Note(Pitch):
         cls,
         abc: str,
         *,
-        key: Key = _DEFAULT_KEY,
+        key: Key | str = _DEFAULT_KEY,
         octave_base: int = _DEFAULT_OCTAVE_BASE,
-        unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+        unit_duration: Fraction | str = _DEFAULT_UNIT_DURATION,
     ) -> "Note":
         """Parse ABC string to note.
 
@@ -157,9 +163,18 @@ class Note(Pitch):
         * eighth note unit duration
 
         but this can be adjusted using the keyword arguments.
+        Strings are accepted for `key` and `unit_duration`.
+
+        >>> Note.from_abc('F', key='G', unit_duration='1/4')
+        Note(value=54, name='F#4', duration=1/4)
         """
         m = RE_NOTE.match(abc)
-        return cls._from_abc_match(m, key=key, octave_base=octave_base, unit_duration=unit_duration)
+        return cls._from_abc_match(
+            m,
+            key=_as_key(key),
+            octave_base=octave_base,
+            unit_duration=_as_duration(unit_duration),
+        )
 
     @classmethod
     def _from_abc_match(
@@ -171,7 +186,6 @@ class Note(Pitch):
         unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
     ) -> "Note":
         # `re.Match[str]` seems to work only in 3.9+ ?
-        # TODO: key could be a string or Key instance to make it simpler?
         if m is None:
             raise ValueError("invalid ABC note specification")
             # TODO: would be nice to have the input string in this error message
@@ -245,11 +259,13 @@ class Note(Pitch):
     def to_abc(
         self,
         *,
-        key: Key = _DEFAULT_KEY,
+        key: Key | str = _DEFAULT_KEY,
         octave_base: int = _DEFAULT_OCTAVE_BASE,
-        unit_duration: Fraction = _DEFAULT_UNIT_DURATION,
+        unit_duration: Fraction | str = _DEFAULT_UNIT_DURATION,
     ) -> str:
-        """Convert to ABC notation string."""
+        """Convert to ABC notation string using the same context options as :meth:`from_abc`."""
+        key = _as_key(key)
+        unit_duration = _as_duration(unit_duration)
         octave = self.octave
         note_name = self.class_name
 
@@ -299,7 +315,7 @@ class Note(Pitch):
         return f"{acc}{note_nat}{octave_marks}{s_duration}"
 
     @classmethod
-    def from_pitch(cls, p: Pitch, *, duration: Fraction = _DEFAULT_UNIT_DURATION) -> "Note":
+    def from_pitch(cls, p: Pitch, *, duration: Fraction | str = _DEFAULT_UNIT_DURATION) -> "Note":
         """From pitch instance."""
         # TODO: accept string pitch name as well?
         note = cls(p.value, duration)

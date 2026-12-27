@@ -702,7 +702,7 @@ class Pitch:
         else:
             return PitchClass(self.class_value)
 
-    def to_note(self, *, duration: Fraction | None = None):
+    def to_note(self, *, duration: Fraction | str | None = None):
         """Convert to note (eighth note by default)."""
         from .note import _DEFAULT_UNIT_DURATION, Note
 
