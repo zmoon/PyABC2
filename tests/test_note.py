@@ -17,9 +17,37 @@ from pyabc2.pitch import (
     SimpleInterval,
     _to_roman,
     pitch_class_value,
+    pitch_range,
 )
 
 C = Key("Cmaj")
+
+
+def test_pitch_range():
+    low = Pitch.from_name("Db3")
+    high = Pitch.from_name("B4")
+    pitches = iter([Pitch(48), high, low, Pitch.from_name("C#3")])
+    lowest, highest = pitch_range(pitches)
+    assert lowest is low
+    assert highest is high
+
+
+def test_pitch_range_one_pitch():
+    pitch = Pitch(48)
+    assert pitch_range([pitch]) == (pitch, pitch)
+
+
+def test_pitch_range_ignores_duration():
+    first = Note(48)
+    second = Note(48, duration=Fraction(1, 4))
+    lowest, highest = pitch_range(iter([first, second]))
+    assert lowest is first
+    assert highest is first
+
+
+def test_pitch_range_empty():
+    with pytest.raises(ValueError, match="empty"):
+        pitch_range([])
 
 
 @pytest.mark.parametrize(
