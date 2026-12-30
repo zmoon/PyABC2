@@ -13,6 +13,7 @@ from pyabc2.sources import (
     hardy,
     load_example,
     load_example_abc,
+    load_file,
     load_url,
     norbeck,
     the_session,
@@ -42,6 +43,47 @@ def test_bad_example_raises():
 def test_example_random():
     tune = load_example()
     assert type(tune) is Tune
+
+
+@pytest.mark.parametrize("separator", ["", "\n", " \t\n\n"])
+def test_load_file_tunebook(tmp_path, separator):
+    path = tmp_path / "tunes.abc"
+    first = "X:1\nT:One\nK:G\nGAB | \n% X: not a tune\ncde |\n"
+    second = "X:2\nT:Deuxième\nK:D\nDEF |"
+    text = "%abc-2.1\nM:4/4\n\nSome introductory text\n" + first + separator + second
+    path.write_bytes(text.replace("\n", "\r\n").encode("utf-8-sig"))
+
+    tunes = load_file(path)
+    assert tunes == [Tune(first), Tune(second)]
+    assert [t.title for t in tunes] == ["One", "Deuxième"]
+    assert [len(t.measures) for t in tunes] == [2, 1]
+
+
+def test_load_file_unnumbered(tmp_path):
+    path = tmp_path / "example.abc"
+    abc = load_example_abc("Tell Her I Am")
+    path.write_text(abc + "\nText after the tune.\n", encoding="utf-8")
+    assert load_file(str(path)) == [Tune(abc)]
+
+
+def test_load_file_encoding(tmp_path):
+    path = tmp_path / "tune.abc"
+    path.write_text("X:1\nT:Café\nK:C\nC |", encoding="latin-1")
+    assert load_file(path, encoding="latin-1")[0].title == "Café"
+
+
+@pytest.mark.parametrize("text", ["", "% X:1\n% K:G\n\nM:4/4\n"])
+def test_load_file_no_tunes(tmp_path, text):
+    path = tmp_path / "empty.abc"
+    path.write_text(text, encoding="utf-8")
+    assert load_file(path) == []
+
+
+def test_load_file_parse_error(tmp_path):
+    path = tmp_path / "bad.abc"
+    path.write_text("X:1\nK:G\nG |\n\nX:2\nK:D\n[DF] |", encoding="utf-8")
+    with pytest.raises(ValueError, match="chords"):
+        load_file(path)
 
 
 @pytest.mark.web

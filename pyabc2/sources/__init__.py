@@ -2,6 +2,9 @@
 Sources of ABC
 """
 
+from collections.abc import Iterable, Iterator
+from os import PathLike
+
 from ..parse import Tune
 
 examples = {
@@ -73,6 +76,48 @@ def load_example(title: str | None = None) -> Tune:
     load_example_abc
     """
     return Tune(load_example_abc(title))
+
+
+def _iter_abc_blocks(lines: Iterable[str]) -> Iterator[list[str]]:
+    """Split on blank lines, also handling adjacent tunes with no blank line."""
+    block: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        if block and (not stripped or stripped.startswith("X:")):
+            yield block
+            block = []
+        if stripped:
+            block.append(line)
+    if block:
+        yield block
+
+
+def load_file(path: str | PathLike[str], *, encoding: str = "utf-8-sig") -> list[Tune]:
+    """Load tunes from a local ABC file in file order.
+
+    Returns a list even for a single tune. By default, reads UTF-8 with or
+    without a byte order mark. Use ``encoding`` for other encodings.
+
+    Tunes end at a blank line, the next ``X:`` field, or the end of the file.
+    Unnumbered blocks with a ``K:`` field are also accepted. File headers and
+    free text outside tunes are skipped, not copied into individual tunes.
+    Parsing errors from :class:`~pyabc2.Tune` propagate to the caller.
+
+    Examples
+    --------
+    .. code-block:: python
+
+        from pyabc2.sources import load_file
+
+        for tune in load_file("tunebook.abc"):
+            print(tune.title)
+    """
+    with open(path, encoding=encoding) as f:
+        return [
+            Tune("".join(block))
+            for block in _iter_abc_blocks(f)
+            if any(line.lstrip().startswith(("X:", "K:")) for line in block)
+        ]
 
 
 def load_url(url: str) -> Tune:

@@ -96,6 +96,7 @@ The :mod:`pyabc2.sources` namespace contains a few general tools.
 
    load_example_abc
    load_example
+   load_file
    load_url
 
 Others are found in source-specific submodules.
