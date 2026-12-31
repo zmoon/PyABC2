@@ -42,7 +42,12 @@ def _transient_web_error_reason(exc: BaseException) -> str | None:
         return None
 
     url = getattr(exc.request, "url", None)
-    host = urlsplit(url).hostname if url else None
+    if url:
+        host = urlsplit(url).hostname
+    else:
+        # e.g. read timeout while streaming the body: `requests` wraps the urllib3 error
+        # without attaching the request, but the connection pool still knows the host
+        host = getattr(getattr(exc.args[0], "pool", None), "host", None) if exc.args else None
     if host not in _TRANSIENT_HOSTS:
         return None
 

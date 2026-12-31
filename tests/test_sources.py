@@ -605,14 +605,18 @@ def _make_fake_response(
     history: list | None = None,
     json: object = None,
 ):
-    import requests
-    import requests_mock
+    import io
+    import json as _json
 
-    request = requests.Request("GET", url).prepare()
-    kwargs = {"content": content} if json is None else {"json": json}
-    r = requests_mock.create_response(
-        request, status_code=status_code, headers=headers or {}, **kwargs
-    )
+    import requests
+
+    r = requests.Response()
+    r.status_code = status_code
+    r.url = url
+    r.request = requests.Request("GET", url).prepare()
+    r.raw = io.BytesIO(content if json is None else _json.dumps(json).encode("utf-8"))
+    if headers:
+        r.headers.update(headers)
     r.history = history or []
     return r
 
@@ -1084,6 +1088,8 @@ def test_transient_web_error_reason():
 
     import requests
     from requests import exceptions as rexc
+    from urllib3.connectionpool import HTTPConnectionPool
+    from urllib3.exceptions import ReadTimeoutError
 
     import conftest
 
@@ -1102,11 +1108,14 @@ def test_transient_web_error_reason():
         rexc.ConnectionError("dropped", request=req("https://www.michaeleskin.com/")),
         doctest.UnexpectedException(dtest, example, (type(conn_err), conn_err, None)),
         eskin.BotChallengeError("challenge"),
+        # read timeout mid-body: no `request` attached, host only on the pool
+        rexc.ConnectionError(ReadTimeoutError(HTTPConnectionPool("michaeleskin.com"), "/x", "t")),
     ]
     not_transient = [
         rexc.HTTPError(response=_make_fake_response(url=session_req.url, status_code=404)),
         rexc.SSLError("bad cert", request=session_req),
         rexc.ConnectionError("dropped", request=req("https://github.com/adactio/TheSession-data")),
+        rexc.ConnectionError(ReadTimeoutError(HTTPConnectionPool("github.com"), "/x", "t")),
         RuntimeError("boom"),
         doctest.DocTestFailure(dtest, example, "2\n"),
         doctest.UnexpectedException(dtest, example, (RuntimeError, RuntimeError("boom"), None)),
@@ -1239,3 +1248,24 @@ def test_check_connection_plain_requests(monkeypatch, module):
 
     with pytest.raises(requests.exceptions.HTTPError):
         module._check_connection()
+
+
+@pytest.mark.parametrize(
+    "marker, runxfail, xfails",
+    [("web", False, True), (None, False, False), ("web", True, False)],
+)
+def test_conftest_xfail_hook(marker, runxfail, xfails):
+    from types import SimpleNamespace
+
+    import conftest
+
+    item = SimpleNamespace(
+        get_closest_marker=lambda name: marker if name == marker else None,
+        config=SimpleNamespace(option=SimpleNamespace(runxfail=runxfail)),
+    )
+    exc = eskin.BotChallengeError("challenge")
+
+    hook = conftest.pytest_runtest_call(item)
+    next(hook)
+    with pytest.raises(pytest.xfail.Exception if xfails else eskin.BotChallengeError):
+        hook.throw(exc)
