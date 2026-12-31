@@ -330,7 +330,7 @@ def test_eskin_tunebook_bad_url_redirects():
 def test_eskin_tunebook_url_current():
     session = eskin._get_session()
 
-    url = "https://michaeleskin.com/tunebooks.html"
+    url = eskin._TUNEBOOKS_URL
     r = session.get(url, timeout=5)
     r.raise_for_status()
     eskin._check_not_homepage_redirect(r, url=url)
@@ -1176,7 +1176,7 @@ def test_hardy_annex_is_latest():
     )
 
 
-def test_check_connections(monkeypatch):
+def test_check_connections(monkeypatch, capsys):
     from pyabc2 import sources
     from pyabc2.sources import bill_black, eskin, hardy, norbeck, the_session
 
@@ -1186,7 +1186,12 @@ def test_check_connections(monkeypatch):
     monkeypatch.setattr(the_session, "_check_connection", boom)
     for mod in (bill_black, eskin, hardy, norbeck):
         monkeypatch.setattr(mod, "_check_connection", lambda: None)
-    assert sources._check_connections() == {"the_session": "ConnectionError: unreachable"}
+    assert sources._check_connections(verbose=True) == {
+        "the_session": "ConnectionError: unreachable"
+    }
+    out = capsys.readouterr().out
+    assert "the_session: ConnectionError: unreachable" in out
+    assert "eskin: ok" in out
 
 
 @pytest.mark.parametrize("module", [bill_black, eskin, the_session])

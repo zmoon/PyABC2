@@ -32,6 +32,7 @@ HERE = Path(__file__).parent
 
 SAVE_TO = HERE / "_eskin"
 
+_TUNEBOOKS_URL = "https://michaeleskin.com/tunebooks.html"
 _TBWS = "https://michaeleskin.com/tunebook_websites"
 _CCE_SD = "https://michaeleskin.com/cce_sd"
 _TUNEBOOK_KEY_TO_URL = {
@@ -221,7 +222,7 @@ def _check_connection() -> None:
     """Raise if the host can't be reached (or errors, or serves a challenge page)
     using our session.
     """
-    url = "https://michaeleskin.com/tunebooks.html"
+    url = _TUNEBOOKS_URL
     with _get_session().get(url, timeout=5) as r:
         r.raise_for_status()
         _check_not_homepage_redirect(r, url=url)

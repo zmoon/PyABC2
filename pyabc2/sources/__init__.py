@@ -105,7 +105,7 @@ def load_url(url: str) -> Tune:
         raise NotImplementedError(f"loading URL from {res.netloc} not implemented.")
 
 
-def _check_connections() -> dict[str, str]:
+def _check_connections(*, verbose: bool = False) -> dict[str, str]:
     """Check that each web source is reachable, returning ``{name: error}`` for failures."""
     from . import bill_black, eskin, hardy, norbeck, the_session
 
@@ -116,4 +116,6 @@ def _check_connections() -> dict[str, str]:
             mod._check_connection()
         except Exception as e:
             failures[name] = f"{type(e).__name__}: {e}"
+        if verbose:
+            print(f"{name}: {failures.get(name, 'ok')[:200]}")
     return failures

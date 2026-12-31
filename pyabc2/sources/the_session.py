@@ -28,6 +28,8 @@ if TYPE_CHECKING:  # pragma: no cover
     import pandas
     import requests
 
+_BASE_URL = "https://thesession.org"
+
 _DEBUG_SHOW_FULL_ABC = os.getenv("PYABC_DEBUG_SHOW_FULL_ABC", False)
 
 logger = _get_logger(__name__)
@@ -59,12 +61,6 @@ def _get_session() -> requests.Session:
     return _build_session()
 
 
-def _check_connection() -> None:
-    """Raise if the host can't be reached (or errors) using our session."""
-    with _get_session().get("https://thesession.org/tunes/1?format=json", timeout=5) as r:
-        r.raise_for_status()
-
-
 def _build_session() -> requests.Session:
     import requests
     from requests.adapters import HTTPAdapter
@@ -87,6 +83,12 @@ def _build_session() -> requests.Session:
     return session
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors) using our session."""
+    with _get_session().get(f"{_BASE_URL}/tunes/1?format=json", timeout=5) as r:
+        r.raise_for_status()
+
+
 def _api_data_to_tune(data: dict) -> Tune:
     """The Session Web API tune/setting data -> Tune"""
     melody_abc = data["abc"].replace("! ", "\n")
@@ -104,7 +106,7 @@ K:{data['key']}
 """
 
     tune = Tune(abc)
-    tune.url = f"https://thesession.org/tunes/{data['tune_id']}#setting{data['setting_id']}"
+    tune.url = f"{_BASE_URL}/tunes/{data['tune_id']}#setting{data['setting_id']}"
 
     return tune
 
@@ -129,7 +131,7 @@ K:{data['mode']}
 """
 
     tune = Tune(abc)
-    tune.url = f"https://thesession.org/tunes/{data['tune_id']}#setting{data['setting_id']}"
+    tune.url = f"{_BASE_URL}/tunes/{data['tune_id']}#setting{data['setting_id']}"
 
     return tune
 
@@ -549,7 +551,7 @@ def _consume(
     if max_threads < 1:
         raise ValueError("`max_threads` must be >= 1.")
 
-    base_url = "https://thesession.org"
+    base_url = _BASE_URL
 
     params.update(
         {

@@ -56,6 +56,7 @@ _COMBINING_ACCENT_FROM_ASCII_SYM = {
     "r": "\u030a",  # ring above
 }
 
+_BASE_URL = "https://www.norbeck.nu/abc/"
 _URL_NETLOCS = {"norbeck.nu", "www.norbeck.nu"}
 
 _EXPECTED_FAILURES = {
@@ -77,7 +78,7 @@ def _check_connection() -> None:
     """Raise if the host can't be reached (or errors)."""
     import requests
 
-    with requests.get("https://www.norbeck.nu/abc/", timeout=5, stream=True) as r:
+    with requests.get(_BASE_URL, timeout=5, stream=True) as r:
         r.raise_for_status()
 
 
@@ -88,7 +89,7 @@ def download() -> None:
     import requests
 
     # All Norbeck, including non-Irish
-    url = "https://www.norbeck.nu/abc/hn202601.zip"
+    url = _BASE_URL + "hn202601.zip"
 
     r = requests.get(url, timeout=5)
 
@@ -224,7 +225,7 @@ def _load_one_file(fp: Path, *, ascii_only: bool = False) -> list[Tune]:
         # Example: https://www.norbeck.nu/abc/display.asp?rhythm=reel&ref=10
         ref = tune.header["reference number"]
         rhy = tune.type.replace(" ", "+")
-        tune.url = f"https://www.norbeck.nu/abc/display.asp?rhythm={rhy}&ref={ref}"
+        tune.url = f"{_BASE_URL}display.asp?rhythm={rhy}&ref={ref}"
 
     return tunes
 

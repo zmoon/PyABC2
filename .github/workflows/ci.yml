@@ -62,7 +62,7 @@ jobs:
                 echo "Skipping $f on Python ${{ matrix.python-version }}"
                 continue
               fi
-              if ! python -c "import sys; from pyabc2.sources import _check_connections as c; bad = c(); print(*(f'::warning::{k} unreachable: {v[:200]}' for k, v in bad.items()), sep='\\n'); sys.exit(bool(bad))"; then
+              if ! python -c "from pyabc2.sources import _check_connections as c; raise SystemExit(bool(c(verbose=True)))"; then
                 echo "::warning::Skipping $f because some sources are unreachable from this runner"
                 continue
               fi
