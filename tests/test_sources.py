@@ -650,6 +650,16 @@ def test_eskin_extract_2026_errors(html, match):
 
 
 @pytest.mark.xdist_group("eskin")
+def test_eskin_extract_2026_single_group():
+    html = (
+        '<a href="#tune-foo" data-toc-entry="true" data-group="group-1" data-toc-title="Foo">'
+        '</a><script type="text/plain" id="foo-abc">X:1\n% comment\nT:Foo\nK:D\nD4</script>'
+    )
+    data = eskin._extract_data_from_html_2026(html, key="kss")
+    assert data == {"tunes": [{"id": "foo", "abc": "X:1\nT:Foo\nK:D\nD4"}]}
+
+
+@pytest.mark.xdist_group("eskin")
 def test_eskin_check_not_homepage_redirect():
     tb_url = eskin._TUNEBOOK_KEY_TO_URL["playford1"]
 
@@ -1215,3 +1225,21 @@ def test_check_connection_eskin_challenge(monkeypatch):
     )
     with pytest.raises(eskin.BotChallengeError):
         eskin._check_connection()
+
+
+@pytest.mark.parametrize("module", [hardy, norbeck])
+def test_check_connection_plain_requests(monkeypatch, module):
+    import requests
+
+    urls = []
+
+    def fake_get(url, timeout=5, **kwargs):
+        urls.append(url)
+        return _make_fake_response(url=url, status_code=500 if len(urls) > 1 else 200)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    module._check_connection()
+    assert urls == [module._BASE_URL]
+
+    with pytest.raises(requests.exceptions.HTTPError):
+        module._check_connection()
