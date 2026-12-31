@@ -59,6 +59,12 @@ def _get_session() -> requests.Session:
     return _build_session()
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors) using our session."""
+    with _get_session().get("https://thesession.org/tunes/1?format=json", timeout=5) as r:
+        r.raise_for_status()
+
+
 def _build_session() -> requests.Session:
     import requests
     from requests.adapters import HTTPAdapter

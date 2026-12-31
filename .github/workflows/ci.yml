@@ -62,8 +62,8 @@ jobs:
                 echo "Skipping $f on Python ${{ matrix.python-version }}"
                 continue
               fi
-              if ! curl -sf -A pyabc2 --connect-timeout 5 --max-time 10 -o /dev/null "https://thesession.org/tunes/1?format=json"; then
-                echo "::warning::Skipping $f because thesession.org is unreachable from this runner"
+              if ! python -c "import sys; from pyabc2.sources import _check_connections as c; bad = c(); print(*(f'::warning::{k} unreachable: {v[:200]}' for k, v in bad.items()), sep='\\n'); sys.exit(bool(bad))"; then
+                echo "::warning::Skipping $f because some sources are unreachable from this runner"
                 continue
               fi
             fi

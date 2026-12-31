@@ -103,3 +103,17 @@ def load_url(url: str) -> Tune:
         return eskin.load_url(url)
     else:
         raise NotImplementedError(f"loading URL from {res.netloc} not implemented.")
+
+
+def _check_connections() -> dict[str, str]:
+    """Check that each web source is reachable, returning ``{name: error}`` for failures."""
+    from . import bill_black, eskin, hardy, norbeck, the_session
+
+    failures = {}
+    for mod in (bill_black, eskin, hardy, norbeck, the_session):
+        name = mod.__name__.rpartition(".")[2]
+        try:
+            mod._check_connection()
+        except Exception as e:
+            failures[name] = f"{type(e).__name__}: {e}"
+    return failures

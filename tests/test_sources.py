@@ -612,6 +612,7 @@ def _make_fake_response(
     r = requests.Response()
     r.status_code = status_code
     r.url = url
+    r._content_consumed = True
     r._content = content if json is None else _json.dumps(json).encode("utf-8")
     if headers:
         r.headers.update(headers)
@@ -1173,3 +1174,39 @@ def test_hardy_annex_is_latest():
         f"No non-superseded link found for {annex_fn!r} on the tunebooks page. "
         f"The 'annex' key URL may need updating. Found links: {abc_links}"
     )
+
+
+def test_check_connections(monkeypatch):
+    from pyabc2 import sources
+    from pyabc2.sources import bill_black, eskin, hardy, norbeck, the_session
+
+    def boom():
+        raise ConnectionError("unreachable")
+
+    monkeypatch.setattr(the_session, "_check_connection", boom)
+    for mod in (bill_black, eskin, hardy, norbeck):
+        monkeypatch.setattr(mod, "_check_connection", lambda: None)
+    assert sources._check_connections() == {"the_session": "ConnectionError: unreachable"}
+
+
+@pytest.mark.parametrize("module", [bill_black, eskin, the_session])
+def test_check_connection_uses_session(monkeypatch, module):
+    urls = []
+
+    def fake_get(url, timeout=5, **kwargs):
+        urls.append(url)
+        html = b"<html><title>ok</title></html>"
+        return _make_fake_response(url=url, content=html)
+
+    _patch_session(monkeypatch, module, fake_get)
+    module._check_connection()
+    assert len(urls) == 1
+
+
+def test_check_connection_eskin_challenge(monkeypatch):
+    html = b"<html><head><title>One moment, please...</title></head></html>"
+    _patch_session(
+        monkeypatch, eskin, lambda url, timeout=5: _make_fake_response(url=url, content=html)
+    )
+    with pytest.raises(eskin.BotChallengeError):
+        eskin._check_connection()

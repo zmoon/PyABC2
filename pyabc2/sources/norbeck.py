@@ -73,6 +73,14 @@ def _get_paths_type(typ: str) -> list[Path]:
     return list(filter(lambda p: re.fullmatch(rf"{pref}[0-9]+\.abc", p.name), all_fps))
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors)."""
+    import requests
+
+    with requests.get("https://www.norbeck.nu/abc/", timeout=5, stream=True) as r:
+        r.raise_for_status()
+
+
 def download() -> None:
     import io
     import zipfile

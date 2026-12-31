@@ -217,6 +217,17 @@ def _get_session() -> requests.Session:
     return session
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors, or serves a challenge page)
+    using our session.
+    """
+    url = "https://michaeleskin.com/tunebooks.html"
+    with _get_session().get(url, timeout=5) as r:
+        r.raise_for_status()
+        _check_not_homepage_redirect(r, url=url)
+        _check_not_bot_challenge(r, r.content.decode("utf-8"), url=url)
+
+
 def _deflate(s: str, /) -> str:
     """Use deflate (zlib) to compress and base64-encode `s`."""
     import base64
