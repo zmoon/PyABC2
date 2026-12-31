@@ -605,19 +605,15 @@ def _make_fake_response(
     history: list | None = None,
     json: object = None,
 ):
-    import json as _json
-
     import requests
+    import requests_mock
 
-    r = requests.Response()
-    r.status_code = status_code
-    r.url = url
-    r._content_consumed = True
-    r._content = content if json is None else _json.dumps(json).encode("utf-8")
-    if headers:
-        r.headers.update(headers)
-    if history:
-        r.history = history
+    request = requests.Request("GET", url).prepare()
+    kwargs = {"content": content} if json is None else {"json": json}
+    r = requests_mock.create_response(
+        request, status_code=status_code, headers=headers or {}, **kwargs
+    )
+    r.history = history or []
     return r
 
 
