@@ -25,6 +25,8 @@ logger = _get_logger(__name__)
 
 HERE = Path(__file__).parent
 
+_BASE_URL = "https://www.capeirish.com/ittl/"
+
 SAVE_TO = HERE / "_bill-black"
 TXT_RELATIVE_PATHS = [
     Path("A-tunes/A-all-ABC.txt"),
@@ -78,6 +80,12 @@ def _build_session() -> requests.Session:
     return session
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors) using our session."""
+    with _get_session().get(_BASE_URL, timeout=5, stream=True) as r:
+        r.raise_for_status()
+
+
 def download() -> None:
     """Download the alphabetical text files from https://www.capeirish.com/ittl/alltunes/
     and store them in a compressed archive.
@@ -106,7 +114,7 @@ def download() -> None:
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = []
         for p in TXT_RELATIVE_PATHS:
-            url = f"https://www.capeirish.com/ittl/alltunes/{p.as_posix()}"
+            url = f"{_BASE_URL}alltunes/{p.as_posix()}"
             futures.append(executor.submit(download_one, url))
 
     SAVE_TO.mkdir(exist_ok=True)

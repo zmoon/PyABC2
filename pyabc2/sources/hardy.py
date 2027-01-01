@@ -27,6 +27,14 @@ _TUNEBOOK_KEY_TO_URL = {
 }
 
 
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors)."""
+    import requests
+
+    with requests.get(_BASE_URL, timeout=5, stream=True) as r:
+        r.raise_for_status()
+
+
 def download(key: str) -> None:
     """Download the ABC file for the given tunebook key and cache it."""
     import requests

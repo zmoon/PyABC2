@@ -11,6 +11,9 @@ To load additional archive datasets with :func:`load_meta`, requires:
 * `pandas <https://pandas.pydata.org/>`__
 """
 
+from __future__ import annotations
+
+import functools
 import logging
 import os
 import warnings
@@ -23,6 +26,9 @@ from pyabc2._util import get_logger as _get_logger
 
 if TYPE_CHECKING:  # pragma: no cover
     import pandas
+    import requests
+
+_BASE_URL = "https://thesession.org"
 
 _DEBUG_SHOW_FULL_ABC = os.getenv("PYABC_DEBUG_SHOW_FULL_ABC", False)
 
@@ -50,6 +56,39 @@ _TYPE_TO_METER = {
 _URL_NETLOCS = {"thesession.org"}
 
 
+@functools.lru_cache(1)
+def _get_session() -> requests.Session:
+    return _build_session()
+
+
+def _build_session() -> requests.Session:
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util import Retry
+
+    session = requests.Session()
+    session.headers.update({"User-Agent": "pyabc2"})
+    retries = Retry(
+        total=5,
+        connect=0,
+        # Avoid long hangs when thesession.org drops connections from some cloud IPs.
+        backoff_factor=0.5,
+        backoff_jitter=0.5,
+        allowed_methods={"GET", "HEAD"},
+        status_forcelist=[429, 500, 502, 503, 504],
+    )
+    session.mount("https://", HTTPAdapter(max_retries=retries))
+    session.mount("http://", HTTPAdapter(max_retries=retries))
+
+    return session
+
+
+def _check_connection() -> None:
+    """Raise if the host can't be reached (or errors) using our session."""
+    with _get_session().get(f"{_BASE_URL}/tunes/1?format=json", timeout=5) as r:
+        r.raise_for_status()
+
+
 def _api_data_to_tune(data: dict) -> Tune:
     """The Session Web API tune/setting data -> Tune"""
     melody_abc = data["abc"].replace("! ", "\n")
@@ -67,7 +106,7 @@ K:{data['key']}
 """
 
     tune = Tune(abc)
-    tune.url = f"https://thesession.org/tunes/{data['tune_id']}#setting{data['setting_id']}"
+    tune.url = f"{_BASE_URL}/tunes/{data['tune_id']}#setting{data['setting_id']}"
 
     return tune
 
@@ -92,7 +131,7 @@ K:{data['mode']}
 """
 
     tune = Tune(abc)
-    tune.url = f"https://thesession.org/tunes/{data['tune_id']}#setting{data['setting_id']}"
+    tune.url = f"{_BASE_URL}/tunes/{data['tune_id']}#setting{data['setting_id']}"
 
     return tune
 
@@ -121,8 +160,6 @@ def load_url(url: str) -> Tune:
     """
     from urllib.parse import urlsplit, urlunsplit
 
-    import requests
-
     res = urlsplit(url)
     assert res.netloc in _URL_NETLOCS
     setting: int | None
@@ -134,7 +171,7 @@ def load_url(url: str) -> Tune:
         setting = None
     to_query = urlunsplit(res._replace(scheme="https", fragment="", query="format=json"))
 
-    r = requests.get(to_query, timeout=5)
+    r = _get_session().get(to_query, timeout=5)
     r.raise_for_status()
     tune_data = r.json()
 
@@ -170,8 +207,6 @@ def load_url(url: str) -> Tune:
 def download(which: str | list[str] = "tunes") -> None:
     import gzip
 
-    import requests
-
     if isinstance(which, str):
         which = [which]
 
@@ -186,7 +221,7 @@ def download(which: str | list[str] = "tunes") -> None:
     for fstem in which:  # TODO: threaded
         fn = f"{fstem}.json"
         url = base_url + fn
-        r = requests.get(url, timeout=5)
+        r = _get_session().get(url, timeout=5)
         r.raise_for_status()
         with gzip.open(SAVE_TO / (fn + ".gz"), "wb") as f:
             f.write(r.content)
@@ -358,7 +393,7 @@ def load_meta(
     convert_dtypes: bool = False,
     downcast_ints: bool = False,
     format: Literal["json", "csv"] = "json",
-) -> "pandas.DataFrame":
+) -> pandas.DataFrame:
     """Load data from The Session archive
     (https://github.com/adactio/TheSession-data)
     as a dataframe (requires pandas).
@@ -506,8 +541,6 @@ def _consume(
         For example, ``sortby=popular`` works for some endpoints.
         Note that these, if provided, will be ignored: ``format``, ``perpage``, ``page``.
     """
-    import requests
-
     if not endpoint.startswith("/"):
         endpoint = "/" + endpoint
 
@@ -518,7 +551,7 @@ def _consume(
     if max_threads < 1:
         raise ValueError("`max_threads` must be >= 1.")
 
-    base_url = "https://thesession.org"
+    base_url = _BASE_URL
 
     params.update(
         {
@@ -527,11 +560,12 @@ def _consume(
         }
     )
 
-    def get_page(page: int) -> dict:
+    def get_page(page: int, *, session: requests.Session | None = None) -> dict:
         page_params = params.copy()
         page_params["page"] = page
         url = base_url + endpoint
-        r = requests.get(url, timeout=5, params=page_params)
+        s = _get_session() if session is None else session
+        r = s.get(url, timeout=5, params=page_params)
         r.raise_for_status()
         return r.json()
 
@@ -548,17 +582,35 @@ def _consume(
 
     page_range = range(2, pages + 1)
     if parallel:
+        import threading
         from multiprocessing.pool import ThreadPool
 
-        with ThreadPool(min(max_threads, pages - 1)) as pool:
-            remaining_pages = pool.map(get_page, page_range)
+        thread_local = threading.local()
+        lock = threading.Lock()
+        worker_sessions: list[requests.Session] = []
+
+        def get_worker_page(page: int) -> dict:
+            session: requests.Session | None = getattr(thread_local, "session", None)
+            if session is None:
+                session = _build_session()
+                thread_local.session = session
+                with lock:
+                    worker_sessions.append(session)
+            return get_page(page, session=session)
+
+        try:
+            with ThreadPool(min(max_threads, pages - 1)) as pool:
+                remaining_pages = pool.map(get_worker_page, page_range)
+        finally:
+            for session in worker_sessions:
+                session.close()
     else:
         remaining_pages = [get_page(page) for page in page_range]
 
     return [first_page] + remaining_pages
 
 
-def get_tune_collections(tune_id: int) -> "pandas.DataFrame":
+def get_tune_collections(tune_id: int) -> pandas.DataFrame:
     """Get data about the other collections a tune is in."""
     # https://thesession.org/tunes/1/collections?format=json
     import pandas as pd

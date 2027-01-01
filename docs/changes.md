@@ -55,6 +55,11 @@
   and Ruff-like data-driven linter with surgical span-based autofixes
   ({func}`~pyabc2.parse.lint_tune`, {func}`~pyabc2.parse.fix_abc`).
 
+## v0.1.7 (unreleased)
+
+* Improve Eskin error diagnostics and CI reliability for Eskin and The Session
+  ({pull}`125`, {pull}`126`)
+
 ## v0.1.6 (2026-12-03)
 
 * Update Eskin CCE San Diego ({pull}`118`)
