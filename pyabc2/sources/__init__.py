@@ -2,7 +2,7 @@
 Sources of ABC
 """
 
-from ..parse import Tune
+from pyabc2 import Tune
 
 examples = {
     # https://www.norbeck.nu/abc/display.asp?rhythm=slip%20jig&ref=106

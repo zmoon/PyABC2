@@ -9,7 +9,8 @@ from functools import partial
 import pytest
 
 from pyabc2.key import Key
-from pyabc2.note import Note, _octave_from_abc_parts
+from pyabc2.note import Note
+from pyabc2.parse.measures import _octave_from_abc_parts
 from pyabc2.pitch import (
     Pitch,
     PitchClass,
@@ -255,7 +256,7 @@ def test_pitch_unicode(s, expected):
         ("C,,'", "C3_1/8"),
         #
         # Accidentals
-        ("_B,2,", "Bb3_1/4"),
+        ("_B,2", "Bb3_1/4"),
         ("^f", "F#5_1/8"),
         ("^^f',,3", "F##4_3/8"),
         #
@@ -271,8 +272,24 @@ def test_note_from_abc(abc, expected_str_rep):
     assert str(Note.from_abc(abc)) == expected_str_rep
 
 
+@pytest.mark.parametrize("bad_abc", ["", "H", "_B,2,", "C0", "C 2", "C1//2"])
+def test_note_from_abc_invalid(bad_abc):
+    with pytest.raises(ValueError, match="invalid ABC note specification"):
+        Note.from_abc(bad_abc)
+
+
 def test_note_from_abc_key():
     assert Note.from_abc("F", key=Key("D")) == Note.from_abc("^F")
+
+
+def test_note_with_duration():
+    n = Note.from_abc("_B,2")
+    n2 = n.with_duration(Fraction(1, 2))
+    assert n2 is not n
+    assert n2.value == n.value
+    assert n2.name == "Bb3"
+    assert n2.duration == Fraction(1, 2)
+    assert n.duration == Fraction(1, 4)
 
 
 def test_note_to_from_abc_consistency():
@@ -330,6 +347,25 @@ def test_to_abc_nat():
     assert n.name == "G4"
     assert n.to_abc(key=Key("Amaj")) == "=G", "explicit natural needed"
     assert n.to_abc(key=Key("C")) == "G", "implicit natural okay"
+    assert Note.from_abc("_F", key=Key("G")).to_abc(key=Key("G")) == "_F"
+
+
+def test_to_abc_bar_accidentals() -> None:
+    key = Key("G")
+    f_nat = Note.from_abc("=F", key=key)
+    f_sharp = Note.from_abc("^F", key=key)
+    f_high = Note.from_abc("f", key=key)
+
+    # Accepts SPN strings, Pitch/Note instances, and overrides earlier entries in order
+    assert f_nat.to_abc(key=key, bar_accidentals=["F4"]) == "F"
+    assert f_nat.to_abc(key=key, bar_accidentals=["F=4"]) == "F"
+    assert f_high.to_abc(key=key, bar_accidentals=[Pitch.from_name("F4")]) == "f"
+    assert f_sharp.to_abc(key=key, bar_accidentals=[f_nat]) == "^F"
+    assert f_sharp.to_abc(key=key, bar_accidentals=["F4", "F#4"]) == "F"
+    assert Note.from_abc("=G").to_abc(key=Key("D"), bar_accidentals=["G#4"]) == "=G"
+    assert Note.from_abc("^^F").to_abc() == "^^F"
+    assert Note.from_abc("__B").to_abc() == "__B"
+    assert Note.from_abc("=F").to_abc(bar_accidentals=["F##4"]) == "=F"
 
 
 @pytest.mark.parametrize(
