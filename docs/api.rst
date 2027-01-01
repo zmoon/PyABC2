@@ -13,6 +13,7 @@ Note types
    PitchClass
    Pitch
    Note
+   pitch.pitch_range
 
 Alternative initializers:
 

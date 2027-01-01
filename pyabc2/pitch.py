@@ -6,8 +6,9 @@ Pitch class (e.g., C), Pitch (e.g., C4)
 import functools
 import re
 import warnings
+from collections.abc import Iterable
 from fractions import Fraction
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, TypeVar
 
 if TYPE_CHECKING:
     from .key import Key
@@ -759,6 +760,37 @@ class Pitch:
             return SignedInterval(self.value - x.value)
         else:
             return NotImplemented
+
+
+_P = TypeVar("_P", bound=Pitch)
+
+
+def pitch_range(pitches: Iterable[_P]) -> tuple[_P, _P]:
+    """Return the lowest and highest pitches in one pass.
+
+    Accepts an iterable of pitches or notes, such as ``tune.iter_notes()``.
+    Only pitch values are compared. In a tie the first occurrence is returned,
+    preserving its spelling. An empty iterable raises `ValueError`.
+
+    Examples
+    --------
+    >>> from pyabc2.pitch import Pitch, pitch_range
+    >>> low, high = pitch_range(Pitch(value) for value in [48, 57, 41])
+    >>> low.value, high.value
+    (41, 57)
+    """
+    it = iter(pitches)
+    try:
+        low = high = next(it)
+    except StopIteration:
+        raise ValueError("pitch_range() received an empty iterable") from None
+
+    for pitch in it:
+        if pitch.value < low.value:
+            low = pitch
+        elif pitch.value > high.value:
+            high = pitch
+    return low, high
 
 
 # TODO: make the note types hashable
