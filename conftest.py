@@ -7,7 +7,16 @@ from urllib.parse import urlsplit
 
 import pytest
 
-_TRANSIENT_HOSTS = {"thesession.org", "michaeleskin.com", "www.michaeleskin.com"}
+TRANSIENT_HOSTS = {
+    "thesession.org",
+    "michaeleskin.com",
+    "www.michaeleskin.com",
+}
+
+WEB_DOCTESTS = {
+    "pyabc2.sources.norbeck.load_url": "norbeck",
+    "pyabc2.sources.the_session.load_url": "the_session",
+}
 
 
 def _transient_web_error_reason(exc: BaseException) -> str | None:
@@ -48,7 +57,7 @@ def _transient_web_error_reason(exc: BaseException) -> str | None:
         # e.g. read timeout while streaming the body: `requests` wraps the urllib3 error
         # without attaching the request, but the connection pool still knows the host
         host = getattr(getattr(exc.args[0], "pool", None), "host", None) if exc.args else None
-    if host not in _TRANSIENT_HOSTS:
+    if host not in TRANSIENT_HOSTS:
         return None
 
     return f"Transient network error reaching {host}: {type(exc).__name__}: {exc}"
@@ -66,12 +75,6 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None]:
         ):
             pytest.xfail(reason)
         raise
-
-
-WEB_DOCTESTS = {
-    "pyabc2.sources.norbeck.load_url": "norbeck",
-    "pyabc2.sources.the_session.load_url": "the_session",
-}
 
 
 @pytest.hookimpl(tryfirst=True)
