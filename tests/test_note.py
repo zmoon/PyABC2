@@ -244,6 +244,17 @@ def test_pitch_class_html(s, expected):
 )
 def test_pitch_unicode(s, expected):
     assert Pitch.from_name(s).unicode() == expected
+    assert Pitch.from_name(expected).name == s
+
+
+@pytest.mark.parametrize("name", ["C⁴", "C₄x", "C₋₁"])
+def test_invalid_unicode_pitch(name):
+    with pytest.raises(ValueError, match="invalid pitch name"):
+        Pitch.from_name(name)
+
+
+def test_subscript_octave_with_ascii_accidental():
+    assert Pitch.from_name(" Bb ₁₀ ").name == "Bb10"
 
 
 @pytest.mark.parametrize(
